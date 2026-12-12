@@ -48,7 +48,7 @@ const rows = 1;
 let moving = !effect;
 let singleStart = null;
 let cinema = false;
-let raf, clock, lastDrawn;
+let raf, clock, lastDrawn, pausedAt;
 const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
 function timestamp(t) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -334,8 +334,11 @@ function startClock() {
   if (clock || v.paused || v.seeking || pendingTime !== null || previewTime !== null) return;
   // Anchor to the frame the listener saw while paused. Starting the clock
   // on "playing" excludes the time the browser spent buffering.
-  clock = scoreClock(lastDrawn ?? v.currentTime, performance.now());
-  raf = requestAnimationFrame(tick);
+  clock = scoreClock(lastDrawn ?? v.currentTime, performance.now(), pausedAt);
+  pausedAt = undefined;
+  // A backlogged refresh can be stamped well before this callback runs.
+  // Use the actual start of the first paint, then follow display refreshes.
+  raf = requestAnimationFrame(() => tick(performance.now()));
 }
 function toggle() {
   if (!events.length) return;
@@ -343,6 +346,7 @@ function toggle() {
     v.pause();
     return;
   }
+  pausedAt = v.currentTime;
   v.play().catch((e) => {
     if (e.name === 'AbortError') return;
     $('#alert').textContent = 'Tap the performance to start audio.';
@@ -368,6 +372,7 @@ function previewAt(time) {
 }
 function seekTo(time) {
   stopClock();
+  pausedAt = undefined;
   cancelAnimationFrame(previewFrame);
   previewFrame = 0;
   previewTime = null;
@@ -442,7 +447,8 @@ v.onplaying = startClock;
 v.onwaiting = v.onseeking = stopClock;
 v.onpause = () => {
   if (!v.paused) return;
-  const hold = clock && !v.ended && Math.abs(lastDrawn - v.currentTime) < 0.1;
+  // The last animation callback can observe paused and stop before this event.
+  const hold = !v.ended && Math.abs(lastDrawn - v.currentTime) < 0.1;
   stopClock();
   updatePlaying();
   if (!hold) draw();

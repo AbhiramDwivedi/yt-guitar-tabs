@@ -12,19 +12,30 @@ function pixelsPerSecond(width, moving) {
 // Media time can jump by a buffer on resume or arrive in chunks on mobile.
 // Advance with the display refresh and gently correct against the recording.
 // A real seek resets the clock explicitly. Never coast through a stalled video.
-export function scoreClock(time, now) {
+export function scoreClock(time, now, pausedAt) {
   let stamp = now;
+  let first = true;
   return (media, frame, rate) => {
-    const step = Math.max(0, frame - stamp) / 1000 * rate;
-    stamp = Math.max(stamp, frame);
+    const elapsed = (frame - stamp) / 1000;
+    if (elapsed <= 0) return time;
+    stamp = frame;
+    // "playing" can precede the first audio sample. Don't animate up to
+    // the stall limit and freeze while the recording is still starting.
+    if (first && media === pausedAt) return time;
+    // A delayed first paint gets one frame of motion. The media clock
+    // often jumps a buffer ahead and holds, so let that pulse settle
+    // before using it to speed up or slow down the score.
+    const step = (first ? Math.min(elapsed, 1 / 60) : elapsed) * rate;
+    const settling = first || frame - now < 80;
+    first = false;
     const error = media - (time + step);
-    if (step > 0.25 || Math.abs(error) > 0.25) {
+    if (elapsed > 0.25 || (!settling && Math.abs(error) > 0.25)) {
       time = media;
       return time;
     }
     // Ignore small timestamp jitter. Correct at most 12% per frame and
     // allow up to 80 ms between samples before holding for fresh audio.
-    const correction = Math.abs(error) < 0.006 ? 0
+    const correction = settling || Math.abs(error) < 0.006 ? 0
       : Math.sign(error) * Math.min(step * 0.12, Math.abs(error) * step * 5);
     const next = Math.min(time + step + correction, media + 0.08 * rate);
     time = Math.max(time, next);
