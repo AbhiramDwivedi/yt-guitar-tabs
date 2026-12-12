@@ -1,0 +1,32 @@
+[
+ {"songId":447,"artistId":18,"artist":"Eagles","title":"Hotel California","tracks":[
+  {"instrumentId":66,"instrument":"Tenor Sax","views":9467,"name":"Don Henley | Lead Vocals","hash":"vocals_Tz7blvd4"},
+  {"instrumentId":53,"instrument":"Voice Oohs","views":5100,"name":"Glenn Frey, Don Felder, Joe Walsh & Randy Meisner | Backing Vocals","hash":"other_2Z1NpR67"},
+  {"instrumentId":25,"instrument":"Acoustic Guitar (steel)","views":1195705,"name":"Don Felder | Takamine F385 | 12-String Acoustic Rhythm Guitar","tuning":[64,59,55,50,45,40],"difficulty":2,"hash":"guitar_cAoIoJ7p"},
+  {"instrumentId":25,"instrument":"Acoustic Guitar (steel)","views":68189,"name":"Glenn Frey | Takamine F385 | 12-String Acoustic Rhythm Guitar","tuning":[64,59,67,62,57,52],"difficulty":2,"hash":"guitar_zVcnz0QU"},
+  {"instrumentId":24,"instrument":"Acoustic Guitar (nylon)","views":65492,"name":"Joe Walsh | Takamine TC132SC | Pre-Verse Background Acoustic","tuning":[64,59,55,50,45,40],"difficulty":1,"hash":"guitar_4xybUpUG"},
+  {"instrumentId":29,"instrument":"Overdriven Guitar","views":9039,"name":"Don Felder | Gibson Les Paul Standard | Lead Backing Guitar","tuning":[64,59,55,50,45,40],"difficulty":2,"hash":"guitar_1fgAz6Cj"},
+  {"instrumentId":29,"instrument":"Overdriven Guitar","views":257342,"name":"Don Felder | Gibson Les Paul Standard | Lead Guitar","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_qvNsbAdE"},
+  {"instrumentId":30,"instrument":"Distortion Guitar","views":515911,"name":"Joe Walsh | Fender Telecaster Custom | Lead Backing Guitar","tuning":[64,59,55,50,45,40],"difficulty":2,"hash":"guitar_w1XWDS6H"},
+  {"instrumentId":30,"instrument":"Distortion Guitar","views":240990,"name":"Joe Walsh | Fender Telecaster Custom | Lead Guitar","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_CskqUrO0"},
+  {"instrumentId":33,"instrument":"Electric Bass (finger)","views":492801,"name":"Randy Meisner | Rickenbacker 4001s | Bass","tuning":[43,38,33,28],"difficulty":4,"hash":"bass_XBXOnpRT"},
+  {"instrumentId":1024,"instrument":"Drums","views":150639,"name":"Don Henley | Slingerland Radio King | Drums","difficulty":3,"hash":"drums_wslthsta"}
+ ],"defaultTrack":2,"popularTrack":2,"isJunk":false,"popularTrackGuitar":2},
+ {"songId":438376,"artistId":18,"artist":"Eagles","title":"Hotel California Solo","tracks":[
+  {"instrumentId":29,"instrument":"Overdriven Guitar","views":2527712,"name":"Guitar Solo","tuning":[64,59,55,50,45,40],"difficulty":4,"hash":"guitar_9jTu7fFx"},
+  {"instrumentId":29,"instrument":"Overdriven Guitar","views":3406,"name":"Overdub Rhythm","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_12AFLaFb"},
+  {"instrumentId":30,"instrument":"Distortion Guitar","views":25533,"name":"Harmonies","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_pCCGJXMH"}
+ ],"defaultTrack":0,"popularTrack":0,"isJunk":false,"popularTrackGuitar":0},
+ {"songId":18,"artistId":18,"artist":"Eagles","title":"Hotel California (Acoustic)","tracks":[
+  {"instrumentId":25,"instrument":"Acoustic Guitar (steel)","views":41016,"name":"Glenn Frey","tuning":[64,59,55,50,45,40],"difficulty":2,"hash":"guitar_MoMqR5Uh"}
+ ],"defaultTrack":0,"popularTrack":0,"isJunk":false,"popularTrackGuitar":0},
+ {"songId":442,"artistId":18,"artist":"Eagles","title":"Hotel California (Unplugged)","tracks":[
+  {"instrumentId":24,"instrument":"Acoustic Guitar (nylon)","views":55242,"name":"Guitar 1","tuning":[64,59,55,50,45,40],"difficulty":4,"hash":"guitar_hV0gkj81"},
+  {"instrumentId":25,"instrument":"Acoustic Guitar (steel)","views":6724,"name":"12 Strings Capo 2nd","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_Gvjj1Y8J"},
+  {"instrumentId":24,"instrument":"Acoustic Guitar (nylon)","views":86272,"name":"Guitar 2","tuning":[64,59,55,50,45,40],"difficulty":3,"hash":"guitar_gJzrXzmd"},
+  {"instrumentId":32,"instrument":"Acoustic Bass","views":2251,"name":"","tuning":[43,38,33,28],"difficulty":4,"hash":"bass_538vDkpl"}
+ ],"defaultTrack":2,"popularTrack":2,"isJunk":false,"popularTrackGuitar":2},
+ {"songId":471302,"artistId":18,"artist":"Eagles","title":"Hotel California (David Wayne cover)","tracks":[
+  {"instrumentId":25,"instrument":"Acoustic Guitar (steel)","views":45428,"name":"Steel Guitar","tuning":[64,59,55,50,45,40],"difficulty":4,"hash":"guitar_IhKm1zFy"}
+ ],"defaultTrack":0,"popularTrack":0,"isJunk":false,"popularTrackGuitar":0}
+]

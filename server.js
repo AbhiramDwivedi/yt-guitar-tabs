@@ -10,6 +10,7 @@ import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import serveStatic from 'serve-static';
 import { reviewEvent, reviewId, ReviewError } from './worker/review.js';
+import { findTabs } from './worker/find-tabs.js';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
 const openrouter = 'https://openrouter.ai';
@@ -132,6 +133,12 @@ export function createTabServer({
     if (pathname === '/api/video-duration') {
       if (req.method !== 'GET') return json(res, 405, {error:'method'});
       const response = await videoDuration(url, {runnerOrigin, runnerSecret, fetchImpl});
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      return res.end(await response.text());
+    }
+    if (pathname === '/api/find-tabs') {
+      if (req.method !== 'GET') return json(res, 405, {error:'method'});
+      const response = await findTabs(url, {fetchImpl});
       res.writeHead(response.status, Object.fromEntries(response.headers));
       return res.end(await response.text());
     }
