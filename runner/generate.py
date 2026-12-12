@@ -25,6 +25,7 @@ from fingerings import map_guitar, limit_sustains
 import review as skill_review
 from review import MODEL, review_events, save_json
 from transcribe import detect, detector_info
+from separate import NoGuitar, isolate_guitar
 import stills
 import second_opinion
 import astra
@@ -52,6 +53,21 @@ def progress(job, stage, **fields):
     save_json(job / "progress.json", {"stage": stage, **fields})
 
 
+def full_mix(record):
+    return record.get("audioSource") == "mix"
+
+
+def detector_audio(job, record):
+    """Solo recordings feed the detectors directly. A full song first loses everything but its guitar."""
+    video = job / "assets/performance.mp4"
+    if not full_mix(record):
+        return video, None
+    try:
+        return isolate_guitar(video, job / "work")
+    except NoGuitar as exc:
+        raise JobError(str(exc)) from None
+
+
 def prepare_job(job, request, ledger):
     work, assets = job / "work", job / "assets"
     work.mkdir(exist_ok=True)
@@ -66,10 +82,13 @@ def prepare_job(job, request, ledger):
     video = assets / "performance.mp4"
     if all((work / name).is_file() for name in ("notes.json", "tab.txt", "tab.gp5", "performance.mid")):
         return source, json.loads((work / "notes.json").read_text())["events"]
-    progress(job, "Detecting guitar notes with GAPS", title=source["title"], artist=source["artist"])
     tuning, names = guitar(request)
     with ledger.stage("noteDetection"):
-        notes = detect(video, tuning, 22, work)
+        if full_mix(request):
+            progress(job, "Separating the guitar from the full song", title=source["title"], artist=source["artist"])
+        audio, separation = detector_audio(job, request)
+        progress(job, "Detecting guitar notes with GAPS", title=source["title"], artist=source["artist"])
+        notes = detect(audio, tuning, 22, work)
         if request.get("reviewEngine") == "astra":
             save_json(work / "gaps.json", notes)
         events, dropped = map_guitar(notes, tuning, 22)
@@ -84,7 +103,8 @@ def prepare_job(job, request, ledger):
                                                             "from the start of this passage"))
         settings = {"id": request["videoId"], "tuning_low_to_high": names, "capo": 0, "physical_frets": 22}
         save_json(work / "notes.json", {"source":source["source"], "sourceStartSeconds":request["startSeconds"],
-                                        "settings":settings, "detection":detector_info(), "events":events, "omitted_unplayable_detections":dropped})
+                                        "settings":settings, "detection":detector_info(),
+                                        **({"separation":separation} if separation else {}), "events":events, "omitted_unplayable_detections":dropped})
     return source, events
 
 
@@ -394,6 +414,8 @@ def publish(job, source, events, results, reason=None, ledger=None, disputes=Non
             note += " Unreviewed passages retain audio-derived fingerings."
     if audio_only:
         note += " Fingerings were estimated from the audio."
+    if full_mix(json.loads((job / "job.json").read_text())):
+        note += " The guitar was separated from the full song with Demucs before note detection, so other instruments can leave stray notes."
     # The previous playable files stay readable throughout a resume, including open video byte ranges.
     # Score event IDs and media never change. Replace completed metadata and exports atomically.
     with tempfile.TemporaryDirectory(dir=job) as tmp:
@@ -507,14 +529,16 @@ def astra_job(job, record, source, events, ledger, recover=False):
             try:
                 progress(job, "Detecting guitar notes with Basic Pitch", **title)
                 with ledger.stage("noteDetection"):
-                    basic = detect_raw(video, tuning, 22, work)
+                    audio, _ = detector_audio(job, record)
+                    basic = detect_raw(audio, tuning, 22, work)
                     gaps = json.loads((work / "gaps.json").read_text())
             except Exception:
                 reason = {"kind":"basic_pitch_unavailable"}
             if not reason:
                 try:
                     with ledger.stage("visualReview"):
-                        astra.run(job, ledger, video, seconds, tuning, gaps, basic, checkpoint)
+                        astra.run(job, ledger, video, seconds, tuning, gaps, basic, checkpoint,
+                                  audio=audio if full_mix(record) else None)
                 except astra.InvalidTab:
                     reason = {"kind":"invalid_astra_tab"}
                 except Exception as exc:

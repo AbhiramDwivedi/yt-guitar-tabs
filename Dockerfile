@@ -7,6 +7,8 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 ENV TAB_SESSION_MODEL_DIR=/opt/yt-guitar-tabs/models
 COPY runner/engine/gaps_weights.py /tmp/gaps_weights.py
 RUN python /tmp/gaps_weights.py
+COPY runner/engine/separate.py /tmp/separate.py
+RUN python /tmp/separate.py
 COPY runner /app/runner
 COPY scripts/import-song.py /app/scripts/import-song.py
 COPY public /app/public

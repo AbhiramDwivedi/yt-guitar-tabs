@@ -29,6 +29,14 @@ Keep hosting configuration in a local `wrangler.jsonc` copied from [the template
 3. Optional [GPT-6.3 Astra review](runner/astra.py) adds [Basic Pitch candidates](runner/engine/basic_evidence.py). Astra reviews each complete 15-second passage with audio and video frames, then revisits uncertain notes. The app shows estimated OpenRouter charges before asking you to confirm a paid run.
 4. The [exporter](runner/engine/export_tab.py) writes the tab and playback files. Fingerings are estimates, especially when several strings ring at once.
 
+### Full songs
+
+Turn on **Full song with other instruments** for a recording with a band or vocals. Before note detection, the runner separates the guitar with [Demucs](https://github.com/facebookresearch/demucs) `htdemucs_6s` ([separate.py](runner/engine/separate.py)). It is a six-stem model with its own guitar stem. GAPS, Basic Pitch and Astra then hear only that stem. A song with almost no guitar stops before any paid review.
+
+- **Several guitars:** all guitar parts end up in one stem, so rhythm and lead are transcribed together.
+- **Bleed:** keys, vocals and bass can leak into the stem and add stray notes. The guitar stem is the weakest of the model's six.
+- **Time:** separation runs on the CPU at roughly half real time, so a 5-minute song adds about 2 to 3 minutes. The model weights add about 80 MB to the runner image.
+
 Generating new songs requires a transcription service. See [local and Cloudflare setup](docs/self-hosting.md). The [standalone coding-agent instructions](.agents/skills/yt-guitar-tabs/SKILL.md) describe a separate Basic Pitch workflow.
 
 ## Development

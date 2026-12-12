@@ -30,3 +30,12 @@ test('mixed-unit time ranges round each endpoint once', () => {
   assert.equal(formatTime([35.7, 158]), '35 sec–3 min');
   assert.equal(formatTime([119.3, 7350]), '1 min–2.5 hr');
 });
+
+test('a full song adds guitar separation to note detection and nothing else', () => {
+  const input = {seconds:180, preview:false, catalog:true, reviewEngine:'astra'};
+  const solo = stageTimes(input), song = stageTimes({...input, fullSong:true});
+  assert.deepEqual(song.prepare, solo.prepare);
+  assert.deepEqual(song.review, solo.review);
+  assert.ok(song.detect[0] > solo.detect[0] && song.detect[1] > solo.detect[1]);
+  assert.ok(song.detect[1] - solo.detect[1] >= 180);
+});

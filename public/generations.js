@@ -198,6 +198,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     } catch { /* Submission checks that the draft can be saved before proceeding. */ }
   }
   const primary = byId('plan-primary');
+  const fullSong = byId('plan-full-song');
   let previous;
   try { previous = JSON.parse(draft.signature); } catch { /* A fresh form has no saved request. */ }
   if (previous && reviewSelection(previous).primary && !previous.reviewEngine &&
@@ -208,9 +209,11 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   legacyButton.hidden = !legacy;
   legacyButton.textContent = legacy?.retry ? 'Resume previous Gemini transcription (uses credits)'
     : 'Open previous Gemini transcription';
-  primary.checked = (draft.reviewSelection || reviewSelection(previous || {})).primary;
+  const restored = draft.reviewSelection || reviewSelection(previous || {});
+  primary.checked = restored.primary;
+  fullSong.checked = restored.fullSong === true;
   function selection() {
-    return {primary:primary.checked};
+    return {primary:primary.checked, fullSong:fullSong.checked};
   }
   function readInput(kind) {
     return plannedInput(youtubeInput(url.value, kind), selection());
@@ -258,7 +261,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
 
   function setBusy(busy) {
     url.disabled = remoteOpen.disabled = preview.disabled = full.disabled = legacyButton.disabled = busy;
-    byId('local-open').disabled = primary.disabled = byId('library-signin').disabled = busy;
+    byId('local-open').disabled = primary.disabled = fullSong.disabled = byId('library-signin').disabled = busy;
     form.setAttribute('aria-busy', String(busy));
   }
   function save() {
@@ -275,6 +278,9 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
       try { resume = samePlannedRequest(draft.signature, readInput(mode)); } catch { /* Incomplete link. */ }
     }
     const signedIn = connected || hasLibraryAccount();
+    byId('full-song-summary').textContent = fullSong.checked
+      ? 'Demucs separates the guitar from vocals, drums, bass and keys first. Other instruments can still add stray notes.'
+      : 'For a solo guitar recording. Turn on for a song with a band or vocals.';
     byId('review-summary').textContent = primary.checked
       ? 'Check notes and fingerings against the video. Turn off for a free audio-only tab.'
       : 'GAPS estimates notes and fingerings from the audio.' + (signedIn ? '' : ' Sign in to save the tab.');
@@ -295,7 +301,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     refreshEstimate();
   }
   url.addEventListener('input', edited, {signal});
-  for (const control of [primary, preview, full]) control.addEventListener('change', edited, {signal});
+  for (const control of [primary, fullSong, preview, full]) control.addEventListener('change', edited, {signal});
   let announced = false;
   observeConnection(value => {
     connected = value;
@@ -697,6 +703,7 @@ export async function waitForJob(id, {signal, navigate = navigatePage, requestDr
           const input = youtubeInput(url, job.mode);
           if (job.primaryReviewEnabled !== undefined) input.primaryReviewEnabled = job.primaryReviewEnabled;
           if (job.reviewEngine) input.reviewEngine = job.reviewEngine;
+          if (job.audioSource) input.audioSource = job.audioSource;
           if (job.secondaryBudgetUsd !== undefined && job.secondaryBudgetUsd !== null) {
             Object.assign(input,{secondaryReviewMode:draft.reviewMode,secondaryBudgetUsd:job.secondaryBudgetUsd});
           }
@@ -759,7 +766,7 @@ export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
         const response = await fetch('/api/generations', {
           method:'POST', signal, headers:{'Content-Type':'application/json'},
           body:JSON.stringify({requestId:job.id, videoId:job.videoId, mode:job.mode, startSeconds:job.startSeconds, resumeReviews:true,
-            ...(astra ? {primaryReviewEnabled:true,reviewEngine:'astra'} : {})}),
+            ...(astra ? {primaryReviewEnabled:true,reviewEngine:'astra'} : {}), ...(job.audioSource ? {audioSource:job.audioSource} : {})}),
         });
         if (!response.ok) {
           checking = response.status >= 500;

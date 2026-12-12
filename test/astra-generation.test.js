@@ -53,3 +53,22 @@ test('invalid review choices and missing spend authorization never start Astra',
     assert.equal((await submit({...input,...invalid},options)).status,400);
   }
 });
+
+test('a full song is forwarded to the runner only with a current review path', async () => {
+  let stored;
+  const submissions = [];
+  const options = {reserve:async (id,spec) => stored ??= spec, get:async () => stored, openKey:async () => 'grant-fixture',
+    fetchImpl:async (url,{body}) => { submissions.push(JSON.parse(body)); return Response.json({status:'queued'}); }};
+  const song = {...input,requestId:crypto.randomUUID(),audioSource:'mix'};
+  const response = await submit(song,options);
+  assert.equal(response.status,202);
+  assert.equal((await response.json()).audioSource,'mix');
+  assert.equal(stored.audioSource,'mix');
+  assert.equal(submissions[0].audioSource,'mix');
+  assert.equal((await submit({...song,audioSource:undefined},options)).status,409);
+  const rejected = {canSpend:true,get:async () => null,reserve:() => assert.fail('reserved an invalid full song'),
+    openKey:() => assert.fail('opened a grant')};
+  for (const invalid of [{audioSource:'stems'},{audioSource:'mix',reviewEngine:undefined}]) {
+    assert.equal((await submit({...song,...invalid},rejected)).status,400);
+  }
+});

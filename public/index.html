@@ -55,7 +55,7 @@
     <p id="generation-announcement" class="sr-only" role="status"></p>
     <form id="generation-form" aria-labelledby="transcribe-title" hidden>
       <h1 id="transcribe-title">Transcribe your own</h1>
-      <p class="intro">Turn a solo guitar video into synchronized tabs with Guitar Pro and MIDI downloads.</p>
+      <p class="intro">Turn a guitar video, solo or a full song, into synchronized tabs with Guitar Pro and MIDI downloads.</p>
       <label for="youtube-url">YouTube link</label>
       <div class="link-field">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
@@ -65,6 +65,11 @@
       </div>
       <p id="link-help">Add a timestamp to start the preview there.</p>
       <p id="checkout-error" role="alert"></p>
+      <label class="review-choice">
+        <span>Full song with other instruments</span>
+        <input id="plan-full-song" type="checkbox" role="switch" aria-describedby="full-song-summary">
+      </label>
+      <p id="full-song-summary"></p>
       <label class="review-choice">
         <span>GPT-6.3 Astra review</span>
         <input id="plan-primary" type="checkbox" role="switch" checked aria-describedby="review-summary">
