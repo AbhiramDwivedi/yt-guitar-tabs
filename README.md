@@ -2,6 +2,8 @@
 
 [Play the live catalog](https://youtubetoguitartabs.com/) · [Transcribe a performance](https://youtubetoguitartabs.com/?add=1&from=nocturne) · [Self-hosting guide](docs/self-hosting.md)
 
+[![Yenne Lee playing Autumn Leaves above synchronized tablature with four notes glowing gold](docs/images/autumn-leaves.jpg)](https://youtubetoguitartabs.com/?song=ej95s3triFs-full&t=237.77)
+
 Follow a guitar performance on a synchronized six- or seven-string score. Swipe along the strings to seek, slow down a phrase, or tap a fret to hear it again. The button at the top right cycles through seven lighting effects. Pause and open **Song details** for ASCII, Guitar Pro and MIDI downloads, artist profiles and official editions where available.
 
 Have a feature request? [Reach out to me on X](https://x.com/swaglord__420). If you’ve already built it, [open a pull request](https://github.com/Robinnnnn/yt-guitar-tabs/compare).
