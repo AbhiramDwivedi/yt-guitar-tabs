@@ -4,6 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#050505" />
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="apple-mobile-web-app-title" content="Guitar Tabs">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <title>Nocturne</title>
     <link rel="stylesheet" href="/nocturne/player.css" />
     <link rel="stylesheet" href="/nocturne/song-menu.css" />
@@ -90,6 +96,13 @@
           <div id="movie" role="button" tabindex="0" aria-label="Play or pause performance">
             <video playsinline preload="metadata" id="film" aria-label="Guitar performance"></video>
             <canvas id="scrub-frame" aria-hidden="true" hidden></canvas>
+            <span id="replay" class="center" hidden aria-hidden="true">
+              <svg viewBox="0 0 28 28">
+                <use href="#skip-arc"/>
+                <path fill="currentColor" stroke="none" d="M11.5 10.5v9l7.5-4.5Z"/>
+              </svg>
+              Replay
+            </span>
           </div>
           <button id="show-details" type="button" aria-haspopup="dialog" aria-controls="details" aria-expanded="false" hidden>
             <span class="center">

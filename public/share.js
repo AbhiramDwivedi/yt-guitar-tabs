@@ -1,20 +1,30 @@
 const homeDescription = 'Turn a guitar video into playable tabs. Follow each note as the video plays, then download the score as ASCII, Guitar Pro, or MIDI.';
 
-export function shareInfo(url, catalog) {
-  const query = url.searchParams;
+function publicSong(query, catalog) {
+  if (query.has('job') || query.has('library') || query.has('add') || query.getAll('song').length !== 1) return;
   const id = query.get('song');
-  const publicRoute = !query.has('job') && !query.has('library') && !query.has('add');
-  const song = publicRoute && query.getAll('song').length === 1 && /^[\w-]{11}$/.test(id || '')
-    ? catalog.find(item => item.id === id) : null;
+  // Nocturne's full transcription and two excerpts share one performance card.
+  if (['ej95s3triFs-full', 'ej95s3triFs', 'ej95s3triFs-195'].includes(id) &&
+      catalog.some(item => item.nocturneStudies === true)) {
+    return {id, title:'Autumn Leaves', artist:'Yenne Lee'};
+  }
+  if (/^[\w-]{11}$/.test(id)) return catalog.find(item => item.id === id);
+}
+
+export function shareInfo(url, catalog) {
+  const song = publicSong(url.searchParams, catalog);
   const demo = (song ?? catalog[0])?.syntheticDemo;
+  const imageId = song?.id.slice(0, 11) || 'home';
   const canonical = new URL('/',url.origin);
   if (song) canonical.searchParams.set('song',song.id);
   return {
     title:song?.title || 'YouTube to Guitar Tabs',
     description:song?.syntheticDemo ? 'Follow an original string-crossing exercise beside its animated fretboard.' : song ? 'Follow ' + song.artist + '’s performance note by note.' : homeDescription,
     canonical:canonical.href,
-    image:new URL('/share/' + (song?.id || 'home') + (demo ? '-v2.jpg' : '.jpg?v=2'),url.origin).href,
-    alt:song?.syntheticDemo ? 'An animated fretboard beside the study title and description, above the player’s tablature with the sounding notes highlighted.' : song ? song.artist + ' playing guitar above a passage from the tablature.' : 'A guitarist’s fretting hand beside the site title and description, above the player’s six-line tablature with sounding notes highlighted in blue.',
+    image:new URL('/share/' + imageId + (demo ? '-v2' : '') + '.jpg?v=3',url.origin).href,
+    alt:demo ? 'An animated fretboard and illuminated guitar tablature in the dark player.'
+      : song ? song.artist + ' performing ' + song.title + ' with illuminated guitar tablature.'
+      : 'YouTube to Guitar Tabs with a guitar performance and illuminated tablature in the dark player.',
   };
 }
 

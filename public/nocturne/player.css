@@ -149,6 +149,20 @@ h1 {
 #song[data-length="medium"] .song-name { font-size:.83em; }
 #song[data-length="long"] .song-name { font-size:min(.78em,3cqh); line-height:1.05; }
 #movie { position:relative; grid-area:2 / 1; width:100%; height:100%; min-height:0; overflow:hidden; cursor:pointer; }
+#replay {
+  position:absolute; inset:0; pointer-events:none;
+  flex-direction:column; gap:3px;
+  background:#0008;
+  font:600 clamp(16px,2.6cqh,22px)/1.2 var(--sans);
+  text-shadow:0 2px 8px #000;
+}
+#replay svg {
+  width:clamp(56px,11cqh,96px); height:auto;
+  color:var(--accent,white); filter:drop-shadow(0 2px 9px #0009);
+}
+#movie:focus-visible { outline:2px solid var(--accent,white); outline-offset:-3px; }
+#view[aria-busy=true] #replay,
+#view:has(#notes.dragging, #seek:active, #scrub-frame:not([hidden])) #replay { display:none; }
 /* Cover the film and scrub frames with the same soft edge. */
 #movie::after {
   content:'';

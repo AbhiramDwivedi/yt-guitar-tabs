@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { availableStudies, songList } from '../public/nocturne/library.js';
 import { readFile, readdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -12,7 +13,7 @@ const cookieOf = resp => resp.headers.get('set-cookie').split(';')[0];
 test('worker binds OAuth and paid votes to individual durable browser sessions', async t => {
   const labels = {A:'string 4 fret 9', B:'string 2 fret 0', unclear:'Unclear from the video'};
   const assets = new Map([
-    ['/data/songs.json', [{id:songId, data:'/data'}]],
+    ['/data/songs.json', [{id:songId, data:'/data', title:'Practice', artist:'Example'}]],
     ['/data/score.json', {events:[{id:0, time:1.5, notes:[{pitch:59}]}]}],
     ['/data/decisions.json', {results:[{id:0, candidates:labels}]}],
     ['/review-frames/' + songId + '/index.json', {0:[16,19,20]}],
@@ -32,7 +33,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
     serviceBindings:{ASSETS:async req => {
       const path = new URL(req.url).pathname;
       if (path === '/') return new Response('<title>Checkout</title><script src="/app.js"></script>');
-      if (path === '/nocturne/') return new Response('Nocturne');
+      if (path === '/nocturne/') return new Response('<title>Nocturne</title><script src="/nocturne/player.js"></script>');
       if (assets.has(path)) return json(assets.get(path));
       if (path.endsWith('.jpg')) return new Response(new Uint8Array([255,216,255,217]));
       return new Response(null, {status:404});
@@ -97,7 +98,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
       for (const path of ['/', '/index.html', '/?view=classic', '/?song=practice001&t=2', '/?library=1']) {
         const response = await request(path);
         assert.equal(response.status, 200, path);
-        assert.equal(await response.text(), 'Nocturne', path);
+        assert.ok((await response.text()).includes('src="/nocturne/player.js"'), path);
       }
     }
     delete song.syntheticDemo;
@@ -113,8 +114,33 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
       assert.equal(response.status, 303);
       assert.equal(response.headers.get('location'), '/nocturne/?glow=echo');
     }
-    assert.equal(await (await request('/nocturne/?glow=echo')).text(), 'Nocturne');
+    assert.equal(await (await request('/nocturne/?glow=echo')).text(), await (await request('/')).text());
     assert.equal((await request('/Nocturne/missing')).status, 404);
+  });
+  await t.test('hosted player serves matching social cards for songs and study links', async () => {
+    const catalog = assets.get('/data/songs.json');
+    catalog[0].nocturneStudies = true;
+    const songs = songList(catalog);
+    for (const song of [...songs, ...availableStudies(songs)]) {
+      const canonical = origin + '/?song=' + song.id;
+      const image = origin + '/share/' + (song.id === songId ? songId : 'ej95s3triFs') + '.jpg?v=3';
+      for (const path of ['/', '/nocturne/']) {
+        const page = await request(path + '?song=' + song.id + '&t=12&glow=echo');
+        assert.equal(page.status, 200);
+        const html = await page.text();
+        for (const [key, value] of Object.entries({
+          'og:title':song.title, 'og:url':canonical, 'og:image':image, 'og:image:type':'image/jpeg',
+          'og:image:width':'1200', 'og:image:height':'630', 'twitter:title':song.title, 'twitter:image':image,
+        })) assert.ok(html.includes('="' + key + '" content="' + value + '">'), key);
+        assert.ok(html.includes('<link rel="canonical" href="' + canonical + '">'));
+        assert.ok(html.includes('name="twitter:image:alt" content="' + song.artist));
+      }
+    }
+    for (const query of ['song=ej95s3triFs-123', 'song=ej95s3triFs&job=secret', 'song=ej95s3triFs&song=ej95s3triFs-full']) {
+      const html = await (await request('/nocturne/?' + query)).text();
+      assert.ok(html.includes('property="og:image" content="' + origin + '/share/home.jpg?v=3"'));
+    }
+    delete catalog[0].nocturneStudies;
   });
   const duration = await request('/api/video-duration?id=' + songId);
   assert.equal(duration.status, 200);

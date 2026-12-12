@@ -75,6 +75,32 @@ test('the root serves the player directly and preserves checkout and job pages',
   }
 });
 
+test('player and checkout install the same standalone app at the public root', async t => {
+  const {request} = await setup(t);
+  for (const path of ['/', '/nocturne/', '/?song=practice001', '/?add=1', '/?job=fixture']) {
+    const page = await (await request(path)).text();
+    assert.match(page, /<link rel="manifest" href="\/manifest\.webmanifest">/);
+    assert.match(page, /rel="apple-touch-icon"[^>]*href="\/apple-touch-icon\.png"/);
+  }
+  const response = await request('/manifest.webmanifest');
+  assert.match(response.headers.get('content-type'), /^application\/manifest\+json/);
+  const manifest = await response.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.ok(manifest.name && manifest.short_name);
+  const sizes = manifest.icons.filter(icon => !icon.purpose || icon.purpose === 'any').map(icon => icon.sizes);
+  assert.ok(sizes.includes('192x192') && sizes.includes('512x512'));
+  assert.ok(manifest.icons.some(icon => icon.purpose === 'maskable'));
+  for (const icon of [...manifest.icons, {src:'/apple-touch-icon.png', sizes:'180x180'}]) {
+    const file = await request(icon.src);
+    assert.equal(file.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await file.arrayBuffer());
+    assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), icon.sizes);
+  }
+});
+
 test('existing Nocturne links preserve the original demo and their query', async t => {
   const {request} = await setup(t);
   const query = '?glow=echo&next=//example.org&name=a%20b';
@@ -87,7 +113,7 @@ test('existing Nocturne links preserve the original demo and their query', async
   assert.equal(share.headers.get('location'), '/nocturne/?glow=echo');
   const page = await request('/nocturne/' + query);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<title>Nocturne/);
+  assert.match(await page.text(), /<title>YouTube to Guitar Tabs/);
   assert.equal((await request('/Nocturne/missing')).status, 404);
   assert.equal((await request('/Nocturne', null, {method:'POST'})).headers.get('location'), null);
 });
@@ -291,12 +317,19 @@ test('share metadata distinguishes public songs and keeps private or ambiguous U
     assert.match(page.headers.get('cache-control'), /no-store/);
     const html = await page.text();
     assert.ok(html.includes('<meta property="og:title" content="' + song.title + '">'));
-    assert.ok(html.includes('content="' + origin + '/share/' + song.id + '-v2.jpg"'));
+    assert.ok(html.includes('content="' + origin + '/share/' + song.id + '-v2.jpg?v=3"'));
     assert.ok(!html.includes('private-marker'));
-    for (const path of ['/?job=private-marker&song=' + song.id, '/?song=' + song.id + '&song=private-marker', '/index.html']) {
+    const alias = await request('/nocturne/?song=' + song.id + '&t=12');
+    assert.equal(alias.status, 200);
+    assert.equal(await alias.text(), html);
+    assert.ok(html.includes('<meta name="twitter:image" content="' + origin + '/share/' + song.id + '-v2.jpg?v=3">'));
+    assert.match(html, /property="og:image:alt" content="An animated fretboard/);
+    for (const path of ['/?job=private-marker&song=' + song.id, '/?song=' + song.id + '&song=private-marker', '/index.html',
+      '/nocturne/?song=ej95s3triFs-full', '/?song=ej95s3triFs-195', '/?song=ej95s3triFs',
+      '/?library=1&song=' + song.id, '/?add=1&song=' + song.id, '/?song=..%2Fprivate-marker']) {
       const generic = await (await request(path)).text();
       assert.ok(generic.includes('<title>YouTube to Guitar Tabs</title>'));
-      assert.ok(generic.includes('content="' + origin + '/share/home-v2.jpg"'));
+      assert.ok(generic.includes('content="' + origin + '/share/home-v2.jpg?v=3"'));
       assert.ok(!generic.includes('private-marker'));
     }
   }
