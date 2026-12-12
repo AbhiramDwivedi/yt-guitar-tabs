@@ -230,6 +230,21 @@
     font-weight:600;
   }
   & #remote-open:disabled { opacity:.65; }
+  & #find-tab-open {
+    display:block;
+    width:100%;
+    margin-top:12px;
+    padding:10px 16px;
+    min-height:46px;
+    background:none;
+    color:var(--ink);
+    border:1px solid var(--rule);
+    border-radius:40px;
+    font-size:15px;
+    font-weight:600;
+  }
+  & #find-tab-open:disabled { opacity:.65; }
+  & #find-tab-help { margin-top:6px; color:var(--muted); font-weight:500; }
   & :is(#legacy-resume,#local-open) {
     width:100%;
     background:none;
@@ -301,7 +316,7 @@
 
 @media (hover:hover) {
   .player-checkout .length-options label:not(:has(:checked)):hover { border-color:#89898d; }
-  .player-checkout :is(#return-player,#library-signin,#remote-open,.checkout-account summary):hover { opacity:.82; }
+  .player-checkout :is(#return-player,#library-signin,#remote-open,#find-tab-open,.checkout-account summary):hover { opacity:.82; }
   .player-checkout #saved-list a:hover { text-decoration:underline; }
 }
 @media (max-height:740px) {

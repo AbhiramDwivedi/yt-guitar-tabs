@@ -20,3 +20,21 @@
 .local-cost dl{align-items:baseline}
 #local-instructions .command-block{display:inline-block;width:100%;vertical-align:top;overflow-x:auto;white-space:pre;overflow-wrap:normal}
 #local-cost-title{margin:0 0 5px;color:var(--ink);font:600 13px/1.4 "Instrument Sans",sans-serif}
+
+#tabs-dialog {width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:0;border:1px solid var(--rule);background:var(--paper);color:var(--ink)}
+#tabs-dialog[open] {display:flex;flex-direction:column}
+#tabs-dialog::backdrop {background:#211e195e}
+#tabs-dialog header,#tabs-dialog footer {display:flex;align-items:center;gap:12px;padding:8px 16px}
+#tabs-dialog h2 {font:400 26px/1.1 var(--serif)}
+#tabs-dialog footer {font-size:12px;color:var(--muted)}
+#tabs-close {margin-left:auto;cursor:pointer;background:none;border:0;color:var(--ink);font-size:24px;width:36px;height:36px}
+#tabs-results {overflow:auto;overscroll-behavior:contain;padding:8px 16px 16px;border-block:1px solid var(--rule);font:400 14px/1.5 "Instrument Sans",sans-serif}
+#tabs-results .tabs-song {margin:8px 0 4px;color:var(--muted);font-size:13px}
+#tabs-results .tabs-match {padding:12px 0;border-top:1px solid var(--rule)}
+#tabs-results .tabs-match:first-of-type {border-top:0}
+#tabs-results .tabs-match h3 {font:500 16px/1.3 "Instrument Sans",sans-serif;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#tabs-results .tabs-confidence {font-size:12px;color:var(--muted);font-weight:400}
+#tabs-results ul {list-style:none;margin:6px 0 0;padding:0}
+#tabs-results li {display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+#tabs-results .tabs-difficulty {color:var(--muted);font-size:12px;white-space:nowrap}
+#tabs-results .tabs-search {margin-top:12px;display:flex;gap:16px;flex-wrap:wrap;font-size:13px}

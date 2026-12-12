@@ -31,6 +31,20 @@ Keep hosting configuration in a local `wrangler.jsonc` copied from [the template
 
 Generating new songs requires a transcription service. See [local and Cloudflare setup](docs/self-hosting.md). The [standalone coding-agent instructions](.agents/skills/yt-guitar-tabs/SKILL.md) describe a separate Basic Pitch workflow.
 
+## Find an existing tab for any song
+
+Not every video is a solo guitar performance. For a song video (official video, live show, cover, lesson or lyric video), choose **Transcribe your own**, paste the link and press **Find an existing tab**. The app works out the artist and song from the video's title, channel, description and YouTube's Music section, then looks it up on [Songsterr](https://www.songsterr.com) and links straight to the guitar parts it finds. It also gives search links for Songsterr and Ultimate Guitar.
+
+The same lookup is available without the browser:
+
+```sh
+node scripts/find-tabs.mjs "https://www.youtube.com/watch?v=bx1Bh8ZvH84"
+node scripts/find-tabs.mjs "https://youtu.be/bx1Bh8ZvH84" --json
+curl "http://localhost:4188/api/find-tabs?url=https://youtu.be/bx1Bh8ZvH84"
+```
+
+It needs no API key. It only reads public pages: YouTube's oEmbed endpoint and watch page, and Songsterr's public song search. When nothing matches (for example a video that isn't a song), it says so and you can still transcribe the video.
+
 ## Development
 
 - [Nocturne player](public/nocturne/player.js) handles playback, gestures and drawing. [Timing and layout](public/nocturne/navigation.js) keep the score on the recording clock.

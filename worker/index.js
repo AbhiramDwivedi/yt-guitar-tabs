@@ -6,6 +6,7 @@ import { reviewEvent, reviewId, ReviewError } from './review.js';
 import { generation, generationRoute, videoDuration } from './generation.js';
 import { getJob, reserveJob, listJobs, archivedResponse, observeJob, archivePending } from './library.js';
 import { serveMedia } from './media.js';
+import { findTabs } from './find-tabs.js';
 import { runnerFetch } from './runner.js';
 export { TranscriptionRunner } from './runner.js';
 
@@ -75,7 +76,7 @@ async function readInput(request, isReview) {
 
 const routes = new Map([
   ['/auth/openrouter/start', 'GET'], ['/auth/callback', 'GET'], ['/auth/disconnect', 'POST'],
-  ['/api/library', 'GET'], ['/api/video-duration', 'GET'], ['/api/connection', 'GET'], ['/api/review', 'POST'],
+  ['/api/library', 'GET'], ['/api/video-duration', 'GET'], ['/api/find-tabs', 'GET'], ['/api/connection', 'GET'], ['/api/review', 'POST'],
 ]);
 
 async function dispatch(request, env) {
@@ -102,6 +103,7 @@ async function dispatch(request, env) {
   if (method !== request.method && !(job?.file && request.method === 'HEAD')) return json({error:'method'}, 405);
   if (method === 'POST' && request.headers.get('origin') !== url.origin) return json({error:'origin'}, 403);
 
+  if (url.pathname === '/api/find-tabs') return findTabs(url);
   if (url.pathname === '/api/video-duration') {
     return videoDuration(url, {runnerOrigin:env.RUNNER_ORIGIN, runnerSecret:env.RUNNER_SECRET, fetchImpl:runnerFetch(env)});
   }
