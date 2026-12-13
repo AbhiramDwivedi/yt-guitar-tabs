@@ -75,6 +75,44 @@ test('the root serves the player directly and preserves checkout and job pages',
   }
 });
 
+test('unlisted previews read only unambiguous public manifests and escape poster metadata', async t => {
+  const share = 'abc01234'.repeat(4);
+  const calls = [];
+  let manifest = {
+    title:'Prelude "A" & <B>', artist:'A & B', videoId:'practice001', durationSeconds:20,
+    shareCard:'false', poster:'https://invalid.test/', share:'other',
+  };
+  const {request} = await setup(t, {readAsset:async path => {
+    calls.push(path);
+    return manifest ? Response.json(manifest) : new Response(null, {status:404});
+  }});
+  const link = '/?share=' + share;
+  for (const path of [link + '&share=' + share, link + '&job=secret', link + '&add=1',
+    link + '&library=1', link + '&song=practice001', link + 'x', '/?share=../api/library']) {
+    const html = await (await request(path)).text();
+    assert.ok(html.includes('property="og:url" content="' + origin + '/"'));
+    assert.ok(!html.includes(share));
+  }
+  assert.deepEqual(calls, []);
+  const response = await request(link + '&utm_source=fixture');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+  const html = await response.text();
+  assert.deepEqual(calls, ['/studies/' + share + '/song.json']);
+  assert.match(html, /property="og:title" content="Prelude &quot;A&quot; &amp; &lt;B&gt;"/);
+  assert.match(html, /name="twitter:description" content="Follow A &amp; B’s performance/);
+  for (const key of ['og:image', 'twitter:image']) {
+    assert.ok(html.includes('="' + key + '" content="' + origin + '/studies/' + share + '/poster.jpg"'));
+  }
+  assert.ok(html.includes('property="og:url" content="' + origin + link + '"'));
+  assert.doesNotMatch(html, /og:image:(width|height)|invalid.test|utm_source/);
+  for (manifest of [{title:'Incomplete'}, null]) {
+    const page = await request(link);
+    assert.equal(page.status, 200);
+    assert.ok(!(await page.text()).includes(share));
+  }
+});
+
 test('player and checkout install the same standalone app at the public root', async t => {
   const {request} = await setup(t);
   for (const path of ['/', '/nocturne/', '/?song=practice001', '/?add=1', '/?job=fixture']) {

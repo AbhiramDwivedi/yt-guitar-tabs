@@ -6,7 +6,7 @@ import {archivePending, observeJob} from '../worker/library.js';
 
 test('only aggregate outcomes and private terminal diagnostics reach D1', async t => {
   const origin = 'https://tabs.example.com';
-  const files = ['worker/index.js','public/share.js','runner/draft.py',
+  const files = ['worker/index.js','public/share.js','public/nocturne/shared.js','runner/draft.py',
     ...(await readdir('worker')).filter(f => f !== 'index.js' && /\.(js|py)$/.test(f)).map(f => 'worker/' + f)];
   const diagnostics = {phase:'review',reason:'provider_http',attempts:2,receipts:1,unpriced:1,knownUsd:.37,detector:'Basic Pitch'};
   const worker = new Miniflare(convertV4MiniflareOptions({

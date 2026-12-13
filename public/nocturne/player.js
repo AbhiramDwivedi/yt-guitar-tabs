@@ -764,7 +764,7 @@ async function mountLibrary() {
       const data = await loadPerformance(song, signal);
       if (signal.aborted) return;
       if (push) history.pushState(null, '', url);
-      updateSharePage(url, catalog);
+      updateSharePage(url, catalog, song);
       const params = new URLSearchParams(location.search);
       applyLighting(resolveGlow(params.get('glow'), song.id));
       playPerformance(song, data, params);

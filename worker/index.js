@@ -1,5 +1,5 @@
 import { entryDirectory, nocturneRedirect } from './nocturne-route.js';
-import {renderSharePage} from '../public/share.js';
+import {previewStudy, renderSharePage} from '../public/share.js';
 import { DurableObject } from 'cloudflare:workers';
 import { reviewEvent, reviewId, ReviewError } from './review.js';
 
@@ -104,10 +104,13 @@ async function dispatch(request, env, ctx, url) {
   if (destination) return redirect(destination);
   const directory = entryDirectory(url, request.method);
   if (directory) {
-    const [page, catalog] = await Promise.all([directory, '/data/songs.json'].map(path => env.ASSETS.fetch(new Request(new URL(path,url)))));
+    const readAsset = path => env.ASSETS.fetch(new Request(new URL(path,url)));
+    const [page, catalog, study] = await Promise.all([
+      readAsset(directory), readAsset('/data/songs.json'), previewStudy(url, readAsset),
+    ]);
     if (!page.ok) return page;
     const songs = catalog.ok ? await catalog.json() : [];
-    const html = renderSharePage(await page.text(), url, songs);
+    const html = renderSharePage(await page.text(), url, songs, study);
     return new Response(request.method === 'HEAD' ? null : html, {headers:{
       'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff',
     }});

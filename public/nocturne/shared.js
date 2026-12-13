@@ -2,18 +2,18 @@
 // private job API or trust paths in its metadata or browser storage.
 export const isShare = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 
-export async function sharedSong(token, signal) {
+export async function sharedSong(token, signal, readAsset = fetch) {
   if (!isShare(token)) throw new Error('Invalid share');
   const data = '/studies/' + token;
-  const response = await fetch(data + '/song.json', { signal });
+  const response = await readAsset(data + '/song.json', { signal });
   if (!response.ok) throw new Error('Missing share');
-  const { title, artist, videoId, sourceStart = 0, durationSeconds, preview, timing } = await response.json();
+  const { title, artist, videoId, sourceStart = 0, durationSeconds, preview, timing, shareCard } = await response.json();
   if (typeof title !== 'string' || !title.trim() || typeof artist !== 'string' ||
       !/^[\w-]{11}$/.test(videoId) || !Number.isFinite(sourceStart) || sourceStart < 0 ||
       !Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Error('Invalid study');
   return {
     id: token, share: token, title, artist, videoId, sourceStart, durationSeconds, preview, timing,
-    data, poster: data + '/poster.jpg', video: data + '/performance.mp4',
+    shareCard: shareCard === true, data, poster: data + '/poster.jpg', video: data + '/performance.mp4',
   };
 }
 

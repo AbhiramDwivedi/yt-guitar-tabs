@@ -25,7 +25,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   let withheld = false;
   let revoked = false;
   const worker = new Miniflare(convertV4MiniflareOptions({
-    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','review.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
+    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','../public/nocturne/shared.js','review.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
     modulesRoot:'.', compatibilityDate:'2026-12-09',
     bindings:{SESSION_ENCRYPTION_KEY:randomBytes(32).toString('base64'),RUNNER_ORIGIN:'https://runner.example',RUNNER_SECRET:'fixture-runner'},
     d1Databases:['LIBRARY'], r2Buckets:['ARTIFACTS'],
@@ -141,6 +141,29 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
       assert.ok(html.includes('property="og:image" content="' + origin + '/share/home.jpg?v=3"'));
     }
     delete catalog[0].nocturneStudies;
+  });
+  await t.test('published unlisted cards identify the performance across both player URLs', async () => {
+    const share = 'abc01234'.repeat(4);
+    const root = '/studies/' + share;
+    const canonical = origin + '/?share=' + share;
+    const image = origin + root + '/share.jpg';
+    assets.set(root + '/song.json', {
+      title:'Prelude', artist:'Example', videoId:songId, durationSeconds:42, shareCard:true,
+    });
+    for (const path of ['/', '/nocturne/']) {
+      const page = await request(path + '?share=' + share + '&t=8&glow=echo');
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(page.headers.get('x-robots-tag'), 'noindex');
+      const html = await page.text();
+      assert.ok(html.includes('<link rel="canonical" href="' + canonical + '">'));
+      for (const [key, value] of Object.entries({
+        'og:title':'Prelude', 'og:url':canonical, 'og:image':image, 'og:image:type':'image/jpeg',
+        'og:image:width':'1200', 'og:image:height':'630', 'twitter:title':'Prelude', 'twitter:image':image,
+      })) assert.ok(html.includes('="' + key + '" content="' + value + '">'), key);
+      assert.doesNotMatch(html, /share\/home|glow=echo/);
+    }
+    assets.delete(root + '/song.json');
   });
   const duration = await request('/api/video-duration?id=' + songId);
   assert.equal(duration.status, 200);

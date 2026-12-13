@@ -43,7 +43,7 @@ test('invalid share values cannot select another asset, job or API', async t => 
   assert.equal(network.mock.callCount(), 0);
 });
 
-test('shared links omit tokens from metadata and switching songs clears the share parameter', () => {
+test('unresolved shared links omit tokens from metadata and switching songs clears the share parameter', () => {
   const url = songURL('https://example.org/?song=practice001&t=1', share);
   assert.equal(url.search, '?share=' + share);
   const home = songURL(url, 'practice001');
