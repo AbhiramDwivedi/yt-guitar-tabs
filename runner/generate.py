@@ -53,6 +53,12 @@ def progress(job, stage, **fields):
     save_json(job / "progress.json", {"stage": stage, **fields})
 
 
+def job_record(job):
+    """The saved request, or an empty one (a solo job) where none was saved."""
+    path = job / "job.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
 def full_mix(record):
     return record.get("audioSource") == "mix"
 
@@ -195,6 +201,8 @@ def notice_for(reason):
         return "The runner stopped. Completed checks and their receipts were saved."
     if kind == "invalid_astra_tab":
         return "Astra returned an unusable tab. Your last playable version was kept. A retry can incur a new charge."
+    if kind == "guitar_separation_unavailable":
+        return "The guitar could not be separated from the song. The GAPS tab is available. Resume to try Astra again."
     if kind == "basic_pitch_unavailable":
         return "Basic Pitch could not run. The GAPS tab is available. Resume to try Astra again."
     if kind == "invalid_model_output":
@@ -414,7 +422,7 @@ def publish(job, source, events, results, reason=None, ledger=None, disputes=Non
             note += " Unreviewed passages retain audio-derived fingerings."
     if audio_only:
         note += " Fingerings were estimated from the audio."
-    if full_mix(json.loads((job / "job.json").read_text())):
+    if full_mix(job_record(job)):
         note += " The guitar was separated from the full song with Demucs before note detection, so other instruments can leave stray notes."
     # The previous playable files stay readable throughout a resume, including open video byte ranges.
     # Score event IDs and media never change. Replace completed metadata and exports atomically.
@@ -527,13 +535,19 @@ def astra_job(job, record, source, events, ledger, recover=False):
             reason = {"kind":"still_picture"}
         else:
             try:
-                progress(job, "Detecting guitar notes with Basic Pitch", **title)
-                with ledger.stage("noteDetection"):
-                    audio, _ = detector_audio(job, record)
-                    basic = detect_raw(audio, tuning, 22, work)
-                    gaps = json.loads((work / "gaps.json").read_text())
+                audio, _ = detector_audio(job, record)
+            except JobError:
+                raise
             except Exception:
-                reason = {"kind":"basic_pitch_unavailable"}
+                reason = {"kind":"guitar_separation_unavailable"}
+            if not reason:
+                try:
+                    progress(job, "Detecting guitar notes with Basic Pitch", **title)
+                    with ledger.stage("noteDetection"):
+                        basic = detect_raw(audio, tuning, 22, work)
+                        gaps = json.loads((work / "gaps.json").read_text())
+                except Exception:
+                    reason = {"kind":"basic_pitch_unavailable"}
             if not reason:
                 try:
                     with ledger.stage("visualReview"):

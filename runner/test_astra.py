@@ -143,6 +143,22 @@ class AstraTests(unittest.TestCase):
         self.assertEqual(self.asset("score.json")["events"], self.asset("draft.json")["events"])
         self.assertEqual(self.asset("generation-cost.json")["providerAccounting"]["attempts"], 0)
 
+    def test_separation_failure_before_review_is_reported_as_separation(self):
+        self.prepare()
+        record = json.loads((self.job / "job.json").read_text())
+        generate.save_json(self.job / "job.json", {**record, "audioSource": "mix"})
+        stem = self.job / "guitar-stem.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=4",
+                        "-ac", "1", str(stem)], check=True)
+        report = {"separator": "Demucs", "model": "htdemucs_6s", "guitarShare": .31}
+        self.enterContext(patch.object(generate, "isolate_guitar",
+                                       side_effect=[(stem, report), RuntimeError("separator crashed")]))
+        result = generate.generate(self.job, "offline")
+        self.post.assert_not_called()
+        self.basic.assert_not_called()
+        self.assertTrue(result["retryable"])
+        self.assertIn("could not be separated", self.asset("decisions.json")["notice"])
+
     def test_full_song_detectors_and_review_hear_the_separated_guitar(self):
         self.prepare()
         record = json.loads((self.job / "job.json").read_text())
