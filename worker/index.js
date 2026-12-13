@@ -75,11 +75,31 @@ async function readInput(request, isReview) {
 
 const routes = new Map([
   ['/auth/openrouter/start', 'GET'], ['/auth/callback', 'GET'], ['/auth/disconnect', 'POST'],
-  ['/api/library', 'GET'], ['/api/video-duration', 'GET'], ['/api/connection', 'GET'], ['/api/review', 'POST'],
+  ['/api/saved', 'GET'], ['/api/library', 'GET'], ['/api/video-duration', 'GET'], ['/api/connection', 'GET'], ['/api/review', 'POST'],
 ]);
 
-async function dispatch(request, env) {
-  const url = new URL(request.url);
+// These are the complete set of rejected create responses. Polls and artifact
+// reads never enter the submission counters.
+const rejected = new Map([
+  [400,'submit_invalid'],[413,'submit_invalid'],[415,'submit_invalid'],
+  [401,'submit_not_connected'],[403,'submit_origin'],[404,'submit_job_not_found'],
+  [409,'submit_conflicting_request'],[429,'submit_runner_busy'],[503,'submit_unavailable'],
+]);
+const events = new Set([
+  ...rejected.values(),'submit_rejected','duration_runner_busy','duration_unavailable',
+  'auth_start','auth_start_error','auth_success','auth_denied','auth_callback_error','auth_session_missing',
+]);
+
+function count(env, ctx, event) {
+  if (!events.has(event)) return;
+  const hour = Math.floor(Date.now() / 3600000) * 3600000;
+  try {
+    ctx.waitUntil(env.LIBRARY.prepare(`INSERT INTO transcription_events(hour,event,count) VALUES (?,?,1)
+      ON CONFLICT(hour,event) DO UPDATE SET count=count+1`).bind(hour,event).run().catch(() => {}));
+  } catch { /* Metrics must never prevent a redirect or job response. */ }
+}
+
+async function dispatch(request, env, ctx, url) {
   const destination = nocturneRedirect(url, request.method);
   if (destination) return redirect(destination);
   const directory = entryDirectory(url, request.method);
@@ -97,7 +117,8 @@ async function dispatch(request, env) {
   if (env.PUBLIC_ORIGIN && url.origin !== env.PUBLIC_ORIGIN) return json({error:'unknown_host'}, 421);
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return json({error:'https_required'}, 400);
   const job = generationRoute(url.pathname);
-  const method = job?.method ?? routes.get(url.pathname);
+  const save = url.pathname === '/api/saved' && request.method === 'POST';
+  const method = save ? 'POST' : job?.method ?? routes.get(url.pathname);
   if (!method) return json({error:'unknown_route'}, 404);
   if (method !== request.method && !(job?.file && request.method === 'HEAD')) return json({error:'method'}, 405);
   if (method === 'POST' && request.headers.get('origin') !== url.origin) return json({error:'origin'}, 403);
@@ -117,13 +138,17 @@ async function dispatch(request, env) {
   const start = url.pathname === '/auth/openrouter/start';
   const disconnect = url.pathname === '/auth/disconnect';
   if (!id && !start) {
+    if (url.pathname === '/api/saved' && !save) return json({signedIn:false, shares:[]});
     if (url.pathname === '/api/library') return json({scope:'signed-out', jobs:[]});
     if (url.pathname === '/api/connection' || disconnect) return json({connected:false});
-    if (url.pathname === '/auth/callback') return back(url.origin, '/', 'error');
+    if (url.pathname === '/auth/callback') {
+      count(env, ctx, 'auth_session_missing');
+      return back(url.origin, '/', 'error');
+    }
     return json({error:'not_connected'}, 401);
   }
   const review = url.pathname === '/api/review';
-  const body = review || job?.method === 'POST' ? await readInput(request, review) : undefined;
+  const body = save || review || job?.method === 'POST' ? await readInput(request, review) : undefined;
   const call = (objectId, token, fresh = false) => env.SESSIONS.get(objectId).fetch(new Request(url, {
     method:request.method, body, redirect:'manual', headers:{...(request.headers.has('range') && {range:request.headers.get('range')}), 'X-Session-Secret':token, 'X-Session-New':fresh ? 'yes' : 'no'},
   }));
@@ -136,12 +161,29 @@ async function dispatch(request, env) {
 
 export default {
   async scheduled(_event, env) { await archivePending(env, runnerFetch(env)); },
-  async fetch(request, env) {
-    try { return await dispatch(request, env); }
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    let response;
+    try { response = await dispatch(request, env, ctx, url); }
     catch (error) {
-      if (error instanceof ReviewError) return json({error:error.code}, error.status);
-      return json({error:'unavailable'}, 503);
+      response = error instanceof ReviewError ? json({error:error.code}, error.status) : json({error:'unavailable'}, 503);
     }
+    if (response.status >= 400) {
+      if (url.pathname === '/api/generations' && request.method === 'POST') {
+        count(env, ctx, rejected.get(response.status) ?? 'submit_rejected');
+      } else if (request.method === 'GET') {
+        if (url.pathname === '/auth/openrouter/start') count(env, ctx, 'auth_start_error');
+        if (url.pathname === '/auth/callback') count(env, ctx, 'auth_callback_error');
+        if (url.pathname === '/api/video-duration' && response.status === 429) count(env, ctx, 'duration_runner_busy');
+        if (url.pathname === '/api/video-duration' && response.status === 503) count(env, ctx, 'duration_unavailable');
+      }
+    }
+    if (url.pathname.startsWith('/studies/') || url.searchParams.has('share')) {
+      response = new Response(response.body, response);
+      response.headers.set('Referrer-Policy','no-referrer');
+      response.headers.set('X-Robots-Tag','noindex');
+    }
+    return response;
   },
 };
 
@@ -212,6 +254,7 @@ export class TabSession extends DurableObject {
       code_challenge:await hash(verifier), code_challenge_method:'S256',
       expiration:grantExpiration, limit:requested ?? this.env.OPENROUTER_KEY_LIMIT ?? '0.25',
     });
+    count(this.env, this.ctx, 'auth_start');
     return cookie(redirect(consent.href), url.origin, this.ctx.id + '.' + secret, Boolean(previous?.owner));
   }
 
@@ -227,8 +270,14 @@ export class TabSession extends DurableObject {
       await tx.put('session', rest);
       return saved;
     });
-    if (!pending) return back(url.origin, '/', 'error');
-    if (!code) return back(url.origin, pending.returnTo, 'denied');
+    if (!pending) {
+      count(this.env, this.ctx, 'auth_callback_error');
+      return back(url.origin, '/', 'error');
+    }
+    if (!code) {
+      count(this.env, this.ctx, 'auth_denied');
+      return back(url.origin, pending.returnTo, 'denied');
+    }
     try {
       const resp = await this.upstream(provider + '/api/v1/auth/keys', {
         method:'POST', headers:{'Content-Type':'application/json'}, redirect:'manual', signal:AbortSignal.timeout(20_000),
@@ -250,8 +299,10 @@ export class TabSession extends DurableObject {
       });
       if (!written) throw new Error('superseded');
       await this.storage.setAlarm(Math.min(renewed.until,grantUntil));
+      count(this.env, this.ctx, 'auth_success');
       return cookie(back(url.origin, pending.returnTo), url.origin, this.ctx.id + '.' + rotated, Boolean(owner));
     } catch {
+      count(this.env, this.ctx, 'auth_callback_error');
       return back(url.origin, pending.returnTo, 'error');
     }
   }
@@ -301,6 +352,31 @@ export class TabSession extends DurableObject {
     }
   }
 
+  async savedShares(request, owner) {
+    if (!owner) return request.method === 'GET' ? json({signedIn:false, shares:[]}) : json({error:'not_connected'},401);
+    const db = this.env.LIBRARY;
+    if (request.method === 'POST') {
+      const input = await request.json();
+      if (typeof input?.share !== 'string' || !/^[a-f0-9]{32}$/.test(input.share) ||
+          typeof input.saved !== 'boolean' || Object.keys(input).length !== 2) return json({error:'invalid_share'},400);
+      const {share,saved} = input;
+      if (saved) {
+        const path = '/studies/' + share + '/song.json';
+        const publication = await this.env.ASSETS.fetch(new Request(new URL(path, request.url)));
+        if (!publication.ok) return json({error:'share_not_found'},404);
+        const song = await publication.json().catch(() => null);
+        if (!song || typeof song !== 'object' || Array.isArray(song)) return json({error:'share_not_found'},404);
+        await db.prepare('INSERT INTO saved_shares(owner,share,saved_at) VALUES (?,?,?) ON CONFLICT(owner,share) DO NOTHING')
+          .bind(owner,share,Date.now()).run();
+      } else {
+        await db.prepare('DELETE FROM saved_shares WHERE owner=? AND share=?').bind(owner,share).run();
+      }
+    }
+    const {results} = await db.prepare('SELECT share FROM saved_shares WHERE owner=? ORDER BY saved_at DESC, share')
+      .bind(owner).all();
+    return json({signedIn:true, shares:results.map(row => row.share)});
+  }
+
   async review(input, session) {
     // A new release may change the event's candidate fingerings or its video frames.
     const id = 'review:' + (this.env.WORKER_VERSION?.id || 'local') + ':' + reviewId(input);
@@ -334,13 +410,17 @@ export class TabSession extends DurableObject {
       return this.start(url, secret, digest, session);
     }
     if (url.pathname === '/auth/callback') {
-      if (!session) return back(url.origin, '/', 'error');
+      if (!session) {
+        count(this.env, this.ctx, 'auth_session_missing');
+        return back(url.origin, '/', 'error');
+      }
       return this.exchange(url, digest);
     }
     if (url.pathname === '/auth/disconnect') {
       if (session) await this.clear();
       return cookie(json({connected:false}), url.origin, '');
     }
+    if (url.pathname === '/api/saved') return this.savedShares(request,session?.owner);
     const canSpend = Boolean(session?.sealed && (session.grantUntil ?? session.until) > Date.now());
     if (url.pathname === '/api/connection') return canSpend ? this.status(session) : json({connected:false, signedIn:Boolean(session?.owner)});
     if (url.pathname === '/api/library') {

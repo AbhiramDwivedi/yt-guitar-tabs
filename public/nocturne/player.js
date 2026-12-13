@@ -1,6 +1,7 @@
 import { mountExternalLinks, mountSheet } from './sheets.js';
 import { mountDetails } from './details.js';
 import { libraryEntries, mountPicker } from '../song-picker.js';
+import { mountSave, savedEntries, sharedSong } from './shared.js';
 import { updateSharePage } from '../share.js';
 import { rememberPlayer } from './checkout.js';
 import { loadPerformance, openingTime, songForId, songList, songURL } from './library.js';
@@ -691,9 +692,14 @@ async function mountLibrary() {
   }));
   let personal = [];
   let revision = 0;
+  const selectShare = mountSave($('#save-share'), $('#save-status'), () => {
+    personal = [];
+    if (!$('#song-list').hidden) refreshLibrary();
+  });
   async function refreshLibrary() {
     const turn = ++revision;
-    const entries = await libraryEntries().catch(() => []);
+    const [saved, jobs] = await Promise.all([savedEntries().catch(() => []), libraryEntries().catch(() => [])]);
+    const entries = [...saved, ...jobs];
     if (turn !== revision || $('#song-list').hidden) return;
     if (!personal.length && !entries.length) return;
     personal = entries;
@@ -711,6 +717,7 @@ async function mountLibrary() {
         location.assign(id + '&from=nocturne');
         return;
       }
+      if (id.startsWith('/?share=')) id = new URL(id, location.href).searchParams.get('share');
       if (id === current) {
         request?.abort();
         view.setAttribute('aria-busy', 'false');
@@ -734,9 +741,12 @@ async function mountLibrary() {
     request = new AbortController();
     const { signal } = request;
     const id = url.searchParams.get('song');
-    const song = songForId(songs, id);
+    const shares = url.searchParams.getAll('share');
+    let song;
     view.setAttribute('aria-busy', 'true');
     try {
+      if (shares.length > 1) throw new Error('Ambiguous share');
+      song = shares.length ? await sharedSong(shares[0], signal) : songForId(songs, id);
       const data = await loadPerformance(song, signal);
       if (signal.aborted) return;
       if (push) history.pushState(null, '', url);
@@ -745,10 +755,12 @@ async function mountLibrary() {
       applyLighting(resolveGlow(params.get('glow'), song.id));
       playPerformance(song, data, params);
       current = song.id;
-      picker.setCurrent(current);
+      selectShare(song.share);
+      picker.setCurrent(song.share ? '/?share=' + song.share : current);
     } catch (error) {
       if (signal.aborted) return;
-      $('#alert').textContent = 'Could not load ' + song.title + '. Choose a song to try again.';
+      $('#alert').textContent = shares.length ? 'This shared tab is unavailable. Choose another song.'
+        : 'Could not load ' + song.title + '. Choose a song to try again.';
       $('#alert').hidden = false;
     } finally {
       if (!signal.aborted) view.setAttribute('aria-busy', 'false');

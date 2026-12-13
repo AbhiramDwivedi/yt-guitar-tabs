@@ -128,6 +128,7 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
     artist:data.artist,reviewCoverage:data.reviewCoverage,retryable:data.retryable === true};
   const restarted = creating && record.status === 'failed' && record.retryable &&
     ['queued','processing','ready'].includes(summary.status);
-  if (observe) await observe(record, summary, submitToRunner && (resumeReviews || restarted));
+  // The library may retain private diagnostics. Keep the browser response unchanged.
+  if (observe) await observe(record, {...summary, diagnostics:data.diagnostics}, submitToRunner && (resumeReviews || restarted));
   return reply(summary, creating ? 202 : 200);
 }

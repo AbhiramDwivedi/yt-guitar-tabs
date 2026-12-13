@@ -1,7 +1,7 @@
 const homeDescription = 'Turn a guitar video into playable tabs. Follow each note as the video plays, then download the score as ASCII, Guitar Pro, or MIDI.';
 
 function publicSong(query, catalog) {
-  if (query.has('job') || query.has('library') || query.has('add') || query.getAll('song').length !== 1) return;
+  if (query.has('share') || query.has('job') || query.has('library') || query.has('add') || query.getAll('song').length !== 1) return;
   const id = query.get('song');
   // Nocturne's full transcription and two excerpts share one performance card.
   if (['ej95s3triFs-full', 'ej95s3triFs', 'ej95s3triFs-195'].includes(id) &&
@@ -41,7 +41,14 @@ function meta(info) {
 }
 
 const escape = text => text.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const unlisted = {robots: 'noindex, nofollow', referrer: 'no-referrer'};
+
 export function renderSharePage(html, url, catalog) {
+  if (url.searchParams.has('share')) {
+    const tags = Object.entries(unlisted).map(([key,value]) =>
+      '<meta name="' + key + '" content="' + value + '" data-unlisted>');
+    html = html.replace('<head>', '<head>\n  ' + tags.join('\n  '));
+  }
   const data = shareInfo(url,catalog);
   const head = ['<title>' + escape(data.title) + '</title>', '<link rel="canonical" href="' + escape(data.canonical) + '">'];
   for (const [attr,key,value] of meta(data)) head.push('<meta ' + attr + '="' + key + '" content="' + escape(value) + '">');
@@ -50,6 +57,17 @@ export function renderSharePage(html, url, catalog) {
 
 export function updateSharePage(url, catalog) {
   const data = shareInfo(url,catalog);
+  for (const [name, content] of Object.entries(unlisted)) {
+    const existing = document.head.querySelector('meta[name="' + name + '"][data-unlisted]');
+    if (!url.searchParams.has('share')) existing?.remove();
+    else if (!existing) {
+      const tag = document.createElement('meta');
+      tag.dataset.unlisted = '';
+      tag.name = name;
+      tag.content = content;
+      document.head.append(tag);
+    }
+  }
   document.title = data.title;
   let canonical = document.querySelector('link[rel="canonical"]');
   if (!canonical) {

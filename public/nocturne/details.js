@@ -58,7 +58,7 @@ const artists = {
 
 export function songDetails(song) {
   // The full transcription and the two studies share a recording, not a score.
-  const id = song.id.replace(/-(full|195)$/, '');
+  const id = song.videoId ?? song.id.replace(/-(full|195)$/, '');
   const start = song.sourceStart ? '&t=' + song.sourceStart + 's' : '';
   const data = artists[id] ?? {};
   const profiles = {};
@@ -71,7 +71,7 @@ export function songDetails(song) {
     artist: song.artist.replace(' (Bee Gees)', ''),
     profiles, more: data.more ?? {}, tab: data.tab,
     video: song.syntheticDemo ? null : 'https://www.youtube.com/watch?v=' + id + start,
-    downloads: song.data.startsWith('/nocturne/') ? song.data : '/songs/' + id,
+    downloads: song.share || song.data.startsWith('/nocturne/') ? song.data : '/songs/' + id,
   };
 }
 
@@ -151,7 +151,7 @@ export function mountDetails(film) {
     else support.removeAttribute('href');
     const label = song.preview ? song.title + ' (' + song.sourceStart + 's excerpt)' : song.title;
     dialog.querySelector('#score-downloads').setAttribute('aria-label', song.preview
-      ? 'Download generated tabs for this 30-second excerpt' : 'Download generated tabs');
+      ? 'Download generated tabs for this ' + Math.round(song.durationSeconds) + '-second excerpt' : 'Download generated tabs');
     for (const link of dialog.querySelectorAll('[data-file]')) {
       link.setAttribute('aria-label', 'Download ' + link.textContent + (song.preview ? ' excerpt' : ''));
       link.href = info.downloads + '/' + link.dataset.file;

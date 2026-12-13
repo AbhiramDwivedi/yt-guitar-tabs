@@ -1,3 +1,5 @@
+import { isShare } from './shared.js';
+
 // Private jobs, grants and estimates belong to the existing checkout. Carry
 // only a local UI marker through that flow, including the OAuth round trip.
 export function checkoutPath(path, source = location.search) {
@@ -12,7 +14,7 @@ export function checkoutPath(path, source = location.search) {
 const key = 'tab-session/nocturne-return';
 
 export function rememberPlayer(song, time, glow, theme) {
-  const params = new URLSearchParams({ song, t: time.toFixed(3), glow });
+  const params = new URLSearchParams({ [isShare(song) ? 'share' : 'song']: song, t: time.toFixed(3), glow });
   if (theme) params.set('theme', theme);
   try { sessionStorage.setItem(key, params.toString()); } catch { /* Back still has the timestamp. */ }
   history.replaceState(history.state, '', '/?' + params);
@@ -25,6 +27,7 @@ export function playerReturn(params) {
   const resume = new URLSearchParams();
   try {
     const saved = new URLSearchParams(sessionStorage.getItem(key) || '');
+    if (isShare(saved.get('share'))) resume.set('share', saved.get('share'));
     for (const name of ['song', 't', 'glow', 'theme']) {
       if (saved.has(name)) resume.set(name, saved.get(name));
     }

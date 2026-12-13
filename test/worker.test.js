@@ -279,6 +279,41 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   assert.equal((await request(jobPath+'/tab.gp5',other)).status,404);
   revoked = true;
   assert.equal((await (await request('/api/connection',recovered)).json()).connected,false);
+  await t.test('saved studies belong to a library account, independent of its spending grant', async () => {
+    const share = '0123456789abcdef'.repeat(2);
+    const path = '/studies/' + share + '/song.json';
+    const read = async cookie => (await request('/api/saved',cookie)).json();
+    const save = (cookie,input,source=origin) => request('/api/saved',cookie,{
+      method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(input),
+    });
+    const add = {share,saved:true};
+    for (const cookie of [null,alice]) {
+      assert.deepEqual(await read(cookie),{signedIn:false,shares:[]});
+      assert.equal((await save(cookie,add)).status,401);
+    }
+    assert.equal((await save(member,add,'https://elsewhere.example')).status,403);
+    for (const input of [{share:newId,saved:true},{share:share.toUpperCase(),saved:true},{...add,saved:1},{...add,owner:'other'}]) {
+      assert.equal((await save(member,input)).status,400);
+    }
+    assert.equal((await save(member,add)).status,404);
+    assets.set(path,{title:'Published study'});
+    for (const url of ['/?share=' + share,path,'/studies/' + share + '/performance.mp4']) {
+      const response = await request(url);
+      assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+      assert.equal(response.headers.get('x-robots-tag'),'noindex');
+    }
+    for (const cookie of [recovered,member]) {
+      const response = await save(cookie,add);
+      assert.equal(response.headers.get('cache-control'),'private, no-store');
+      assert.deepEqual(await response.json(),{signedIn:true,shares:[share]});
+    }
+    assert.deepEqual(await read(other),{signedIn:true,shares:[]});
+    assets.delete(path);
+    await save(other,{share,saved:false});
+    assert.deepEqual(await read(recovered),{signedIn:true,shares:[share]});
+    await save(recovered,{share,saved:false});
+    assert.deepEqual(await read(member),{signedIn:true,shares:[]});
+  });
   assert.equal((await request(jobPath,recovered)).status,200);
   assert.equal((await create(recovered,{...input,requestId:crypto.randomUUID()})).status,401);
   const audioOnly = {...input, requestId:crypto.randomUUID(), primaryReviewEnabled:false, secondaryBudgetUsd:0};
