@@ -143,7 +143,8 @@ class ReviewsTests(unittest.TestCase):
             generate.main()
             provider.assert_not_called()
         result = json.loads((self.job / "result.json").read_text())
-        self.assertEqual(result, {"status":"failed","retryable":True,"error":str(generate.SourceUnavailable())})
+        self.assertEqual(result, {"status":"failed","retryable":True,"error":str(generate.SourceUnavailable()),
+                                  "diagnostics":{"phase":"media","reason":"source_unavailable"}})
 
     def test_legacy_unusable_receipt_recovered_only_for_proven_slot(self):
         plan=[{"time":n} for n in range(6)]

@@ -71,6 +71,69 @@ class AstraTests(unittest.TestCase):
                              [*generate.TUNING, 35])
             self.assertEqual(generate.guitar({"videoId":"practice001"})[0], generate.TUNING)
 
+    def test_empty_gaps_uses_only_retained_basic_pitch_and_keeps_raw_evidence(self):
+        self.prepare()
+        generate.detect.return_value = []
+        self.basic.return_value.append(dict(start=.2,end=.5,pitch=45,strength=.65,onset=.82,kept=True))
+        self.post.side_effect = [reply("full", .031, FULL), reply("check", .042, RECHECK)]
+        result = generate.generate(self.job, "offline")
+        self.assertEqual(result["reviewCoverage"], {"reviewed":2, "total":2})
+        self.assertEqual(json.loads((self.job/"work/gaps.json").read_text()), [])
+        draft = self.asset("draft.json")["events"]
+        self.assertEqual([n["pitch"] for e in draft for n in e["notes"]], [45])
+        prompt = self.post.call_args_list[0].kwargs["json"]["input"][0]["content"][0]["text"]
+        self.assertIn("45,,,0.200,0.500,0.65,0.82,1", prompt)
+        self.assertIn("64,,,0.500,1.000,0.26,0.53,0", prompt)
+        self.assertEqual(self.asset("generation-cost.json")["execution"]["detector"], "Basic Pitch")
+        self.assertEqual(result["diagnostics"], {"phase":"complete", "reason":"ok", "detector":"Basic Pitch",
+                                                  "attempts":2, "receipts":2, "knownUsd":.073, "unpriced":0})
+
+    def test_no_usable_candidates_stops_before_review(self):
+        self.prepare()
+        generate.detect.return_value = []
+        with patch.object(generate.sys, "argv", ["generate", str(self.job)]), \
+                patch.object(generate.resource, "setrlimit"), patch.object(generate, "watch_service"):
+            generate.main()
+        result = json.loads((self.job/"result.json").read_text())
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Video review did not start", result["error"])
+        self.assertEqual(result["diagnostics"], {"phase":"detection", "reason":"no_notes", "detector":"Basic Pitch",
+                                                  "attempts":0, "receipts":0, "knownUsd":0, "unpriced":0})
+        self.post.assert_not_called()
+
+    def test_failed_recheck_reports_only_known_ledger_cost_and_sanitized_reason(self):
+        self.prepare()
+        rejected = requests.Response()
+        rejected.status_code = 402
+        rejected._content = b'{"error":{"message":"requires more credits, sk-secret https://private.example"}}'
+        self.post.side_effect = [reply("private-id", .031, FULL), rejected]
+        result = generate.generate(self.job, "offline")
+        self.assertTrue(result["retryable"])
+        self.assertEqual(result["diagnostics"], {"phase":"review", "reason":"request_estimate", "detector":"GAPS",
+                                                  "attempts":2, "receipts":1, "knownUsd":.031, "unpriced":1})
+
+    def test_empty_review_cannot_erase_a_basic_pitch_draft(self):
+        self.prepare()
+        generate.detect.return_value = []
+        self.basic.return_value[0]["kept"] = True
+        self.post.return_value = reply("empty", .01, "")
+        result = generate.generate(self.job, "offline")
+        self.assertEqual(result["reviewCoverage"], {"reviewed":0, "total":2})
+        self.assertEqual(self.asset("score.json")["events"][0]["notes"][0]["pitch"], 64)
+        self.assertEqual(self.post.call_count, 1)
+
+    def test_basic_pitch_fallback_in_audio_only_mode_needs_no_provider(self):
+        self.prepare()
+        generate.save_json(self.job / "job.json", {
+            "videoId":"practice001", "startSeconds":2, "mode":"preview", "primaryReviewEnabled":False})
+        generate.detect.return_value = []
+        self.basic.return_value[0]["kept"] = True
+        result = generate.generate(self.job, None)
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(self.asset("score.json")["events"][0]["notes"][0]["pitch"], 64)
+        self.assertEqual(self.asset("generation-cost.json")["usd"], 0)
+        self.post.assert_not_called()
+
     def test_seven_string_recheck_changes_score_and_downloads(self):
         self.prepare()
         self.post.side_effect = [reply("full", .031, FULL), reply("check", .042, RECHECK)]
@@ -119,7 +182,9 @@ class AstraTests(unittest.TestCase):
         self.assertTrue(partial["retryable"])
         self.assertEqual(partial["reviewCoverage"], {"reviewed": 1, "total": 2})
         self.assertIn("unusable", self.asset("decisions.json")["notice"])
-        self.assertEqual(generate.publish_checkpoint(self.job), partial)
+        self.assertEqual(partial["diagnostics"]["reason"], "invalid_astra_tab")
+        self.assertEqual(generate.publish_checkpoint(self.job),
+                         {**partial, "diagnostics":{**partial["diagnostics"], "reason":"runner_restart"}})
         self.assertEqual(self.post.call_count, 2)
         self.assertEqual(self.asset("score.json")["events"][0]["notes"][0]["fret"], 1)
         cost = self.asset("generation-cost.json")
