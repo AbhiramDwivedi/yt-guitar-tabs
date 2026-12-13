@@ -27,11 +27,17 @@ Keep hosting configuration in a local `wrangler.jsonc` copied from [the template
 ## How a transcription works
 
 1. **Transcribe your own** opens the [checkout](public/generations.js). Paste a YouTube link, then choose a 15-second preview or a full performance. A link timestamp sets the preview start.
-2. [GAPS](runner/engine/gaps_model.py) detects notes in the audio. The [fretboard mapper](runner/engine/fingerings.py) assigns strings and frets. This draft can run without a paid model call.
+2. [GAPS](runner/engine/gaps_model.py) detects notes in the audio. If it finds none, the runner tries Basic Pitch before starting a review. The [fretboard mapper](runner/engine/fingerings.py) assigns strings and frets. This draft can run without a paid model call.
 3. Optional [GPT-6.3 Astra review](runner/astra.py) adds [Basic Pitch candidates](runner/engine/basic_evidence.py). Astra reviews each complete 15-second passage with audio and video frames, then revisits uncertain notes. The app shows estimated OpenRouter charges before asking you to confirm a paid run.
 4. The [exporter](runner/engine/export_tab.py) writes the tab and playback files. Fingerings are estimates, especially when several strings ring at once.
 
-Generating new songs requires a transcription service. See [local and Cloudflare setup](docs/self-hosting.md). The [standalone coding-agent instructions](.agents/skills/yt-guitar-tabs/SKILL.md) describe a separate Basic Pitch workflow.
+### Use your own agent
+
+In **Transcribe your own**, leave **Your agent** selected. Choose **Get the free skill**, then **Copy skill**. Paste it into a coding agent with access to a terminal. The skill includes your YouTube link, preview start, length and review setting. You can also [give your agent the skill directly](.agents/skills/yt-guitar-tabs/SKILL.md) with a YouTube link.
+
+The [local command](scripts/agent-tab.py) creates an audio draft on your computer. With review enabled, your agent checks each passage twice using the audio, video frames and Basic Pitch candidates. The review uses your agent’s available model and plan. This path skips checkout and requires no OpenRouter key. It returns local files and leaves the hosted library unchanged.
+
+Choose **Cloud** for optional hosted processing with OpenRouter. For hosting instructions, see [local and Cloudflare setup](docs/self-hosting.md).
 
 ## Development
 

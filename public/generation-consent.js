@@ -54,7 +54,7 @@ export function generationQuote(input, durationSeconds, catalog = false) {
   return {span, cost, time, error, seconds};
 }
 
-export function mountEstimate(signal, readInput, selectedMode, songs = [], selection = () => ({primary:true})) {
+export function mountEstimate(signal, readInput, selectedMode, songs = [], selection = () => ({primary:true}), lookupEnabled = () => true) {
   for (const song of songs) {
     if (Number.isFinite(song.durationSeconds) && song.durationSeconds > 0) durations.set(song.id, song.durationSeconds);
   }
@@ -112,7 +112,8 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
     pending?.abort();
   }, {once:true});
   return () => {
-    const id = paint();
+    const videoId = paint();
+    const id = lookupEnabled() ? videoId : null;
     if (id === lookupId) return;
     clearTimeout(timer);
     pending?.abort();

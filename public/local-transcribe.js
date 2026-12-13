@@ -1,72 +1,75 @@
-import {youtubeInput} from './generations.js';
-import {priceRange, projection} from './generation-pricing.js';
+import {checkDuration, youtubeInput} from './generations.js';
+import {formatClock} from './transport.js';
 
 const byId = id => document.getElementById(id);
 const dialog = byId('local-dialog');
 const instructions = byId('local-instructions');
 const copy = byId('local-copy');
 const copyLabel = copy.querySelector('span');
-let template;
-let source;
+const status = byId('local-status');
 const urlInput = byId('youtube-url');
-function renderEstimate() {
-  const perMinute = priceRange(projection(60, {primaryReviewEnabled:true}), '/min');
-  byId('local-cost-decisions').textContent = perMinute;
-  if (template) {
-    const videoId = new URL(source).pathname.slice(1);
-    const markdown = template.replaceAll('VIDEO_ID', videoId).replace('## Estimate the cost', '## Estimate the cost\n\nGemini Decisions 1 costs an estimated ' + perMinute + '.');
-    const parts = markdown.split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$)/gm);
-    instructions.replaceChildren(...parts.map((part, index) => {
-      if (index % 2 === 0) return document.createTextNode(part);
-      const code = document.createElement('span');
-      code.className = 'command-block';
-      code.textContent = part;
-      return code;
-    }));
-  }
+const command = 'prepare --output guitar-tab --review -- VIDEO_ID';
+let template;
+
+async function loadSkill() {
+  const response = await fetch('/local/SKILL.md', {credentials:'omit'});
+  if (!response.ok) throw new Error();
+  const markdown = await response.text();
+  if (!markdown.includes(command)) throw new Error();
+  return markdown;
 }
-urlInput.addEventListener('input', () => urlInput.setCustomValidity(''));
+
 byId('local-open').addEventListener('click', async () => {
-  source = 'https://youtu.be/VIDEO_ID';
+  const full = byId('generate-full').checked;
+  const review = byId('plan-primary').checked;
+  let input;
   if (urlInput.value.trim()) {
-    try { source = 'https://youtu.be/' + youtubeInput(urlInput.value, 'full').videoId; }
-    catch {
-      urlInput.setCustomValidity('Enter a YouTube video URL, or clear the field for generic instructions.');
-      urlInput.reportValidity();
+    try {
+      input = youtubeInput(urlInput.value, full ? 'full' : 'preview');
+      checkDuration(input);
+    } catch (error) {
+      byId('checkout-error').textContent = error.message;
+      urlInput.setAttribute('aria-invalid', 'true');
+      urlInput.focus();
       return;
     }
   }
-  urlInput.setCustomValidity('');
-  instructions.textContent = 'Loading instructions…';
-  copyLabel.textContent = 'Copy instructions';
+  const start = input?.startSeconds ?? 0;
+  const link = input ? '' : ' along with your YouTube link';
+  byId('local-help').textContent = 'Paste the free SKILL.md into your coding agent' + link + '.';
+  byId('local-length').textContent = full ? 'Full track' : '15 sec preview' + (input ? ' from ' + formatClock(start) : '');
+  byId('local-review').textContent = review
+    ? 'Your agent checks the video using its current model and plan.'
+    : 'Your agent creates an audio-only draft and skips video review.';
+  instructions.hidden = true;
+  copyLabel.textContent = 'Copy skill';
   copy.disabled = true;
-  byId('local-status').textContent = '';
-  renderEstimate();
+  status.textContent = 'Loading skill…';
   dialog.showModal();
   try {
-    if (!template) {
-      const response = await fetch('/local/SKILL.md', {credentials:'omit'});
-      if (!response.ok) throw new Error();
-      template = await response.text();
-    }
-    renderEstimate();
-    instructions.scrollTop = 0;
+    template ??= loadSkill();
+    const markdown = await template;
+    const length = full ? ' --full' : input ? ' --start ' + start : '';
+    const prepare = 'prepare --output guitar-tab' + length + (review ? ' --review' : '') + ' -- VIDEO_ID';
+    instructions.value = markdown.replace(command, prepare).replaceAll('VIDEO_ID', input?.videoId ?? 'VIDEO_ID');
+    status.textContent = '';
     copy.disabled = false;
-  } catch { instructions.textContent = 'Instructions could not load. Close and try again, or open SKILL.md below.'; }
+  } catch {
+    template = undefined;
+    status.textContent = 'Could not load the skill. Reopen to retry or use the SKILL.md link.';
+  }
 });
 byId('local-close').addEventListener('click', () => dialog.close());
 copy.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(instructions.textContent);
+    await navigator.clipboard.writeText(instructions.value);
     copyLabel.textContent = 'Copied';
-    byId('local-status').textContent = 'Instructions copied.';
+    instructions.hidden = true;
+    status.textContent = '';
   } catch {
-    const range = document.createRange();
-    range.selectNodeContents(instructions);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    copyLabel.textContent = 'Select and copy';
-    byId('local-status').textContent = 'Use your device’s copy command for the selected instructions.';
+    instructions.hidden = false;
+    instructions.focus();
+    instructions.select();
+    status.textContent = 'Use your device’s copy command for the selected skill.';
   }
 });

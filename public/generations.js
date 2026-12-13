@@ -173,7 +173,7 @@ function mountCheckoutAccount(signal, openLibrary) {
   }
 }
 
-function checkDuration(input) {
+export function checkDuration(input) {
   if (previewPastEnd(input)) throw new Error('Choose a timestamp before the end of the video.');
   if (fullTooLong(input)) throw new Error('Full tracks can be up to 20 minutes. Choose a preview or a shorter video.');
 }
@@ -216,8 +216,6 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     return plannedInput(youtubeInput(url.value, kind), selection());
   }
   const callback = new URL(location.href);
-  const fromPlayer = callback.searchParams.get('from') === 'nocturne';
-  byId('local-open').hidden = fromPlayer;
   mountCheckoutAccount(signal, callback.searchParams.get('library') === '1');
   const requestedMode = callback.searchParams.get('action');
   const returning = ['preview','full','legacy'].includes(requestedMode);
@@ -225,6 +223,10 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     callback.searchParams.delete('action');
     history.replaceState(history.state, '', callback);
   }
+  const cloud = byId('use-cloud');
+  const agent = byId('use-agent');
+  cloud.checked = returning || draft.processing === 'cloud' || (!draft.processing && Boolean(draft.resume || legacy));
+  agent.checked = !cloud.checked;
   let mode = ['preview','full'].includes(requestedMode) ? requestedMode : draft.mode === 'full' ? 'full' : 'preview';
   full.checked = mode === 'full';
   preview.checked = !full.checked;
@@ -236,7 +238,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     // Enter while editing the URL should never initiate paid work.
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      remoteOpen.focus();
+      (cloud.checked ? remoteOpen : byId('local-open')).focus();
     }
   }, {signal});
   let firstClick = false;
@@ -258,11 +260,12 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
 
   function setBusy(busy) {
     url.disabled = remoteOpen.disabled = preview.disabled = full.disabled = legacyButton.disabled = busy;
-    byId('local-open').disabled = primary.disabled = byId('library-signin').disabled = busy;
+    cloud.disabled = agent.disabled = byId('local-open').disabled = primary.disabled = byId('library-signin').disabled = busy;
     form.setAttribute('aria-busy', String(busy));
   }
   function save() {
     draft.version = 2;
+    draft.processing = cloud.checked ? 'cloud' : 'agent';
     draft.url = url.value;
     draft.mode = mode;
     draft.reviewSelection = selection();
@@ -275,7 +278,16 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
       try { resume = samePlannedRequest(draft.signature, readInput(mode)); } catch { /* Incomplete link. */ }
     }
     const signedIn = connected || hasLibraryAccount();
-    byId('review-summary').textContent = primary.checked
+    form.classList.toggle('agent-mode', !cloud.checked);
+    remoteOpen.hidden = !cloud.checked;
+    byId('local-open').hidden = cloud.checked;
+    byId('processing-help').textContent = cloud.checked
+      ? 'Run on our servers with your OpenRouter account.'
+      : 'Give your coding agent a free SKILL.md to run on your computer. No sign-in required.';
+    byId('review-title').textContent = cloud.checked ? 'GPT-6.3 Astra review' : 'Video review';
+    byId('review-summary').textContent = !cloud.checked
+      ? (primary.checked ? 'Your agent checks notes and fingerings against the video.' : 'Create an audio-only tab on your computer.')
+      : primary.checked
       ? 'Check notes and fingerings against the video. Turn off for a free audio-only tab.'
       : 'GAPS estimates notes and fingerings from the audio.' + (signedIn ? '' : ' Sign in to save the tab.');
     const action = mode === 'full' ? 'full track' : 'preview';
@@ -285,7 +297,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     label.textContent = !signedIn ? (brand ? 'Continue with' : 'Continue with OpenRouter')
       : primary.checked ? 'Review ' + action + ' cost' : (resume ? 'Resume ' : 'Start ') + action;
   }
-  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, selection);
+  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, selection, () => cloud.checked);
   function edited() {
     mode = full.checked ? 'full' : 'preview';
     message.textContent = linkError.textContent = '';
@@ -295,7 +307,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     refreshEstimate();
   }
   url.addEventListener('input', edited, {signal});
-  for (const control of [primary, preview, full]) control.addEventListener('change', edited, {signal});
+  for (const control of [agent, cloud, primary, preview, full]) control.addEventListener('change', edited, {signal});
   let announced = false;
   observeConnection(value => {
     connected = value;
@@ -310,6 +322,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (url.disabled || ![remoteOpen,legacyButton].includes(event.submitter)) return;
+    if (event.submitter === remoteOpen && !cloud.checked) return;
     message.textContent = linkError.textContent = '';
     if (legacy && event.submitter === legacyButton) {
       setBusy(true);
