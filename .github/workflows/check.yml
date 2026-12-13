@@ -1,5 +1,5 @@
 name: Check
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -18,5 +18,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t yt-guitar-tabs .
-      - run: docker run --rm yt-guitar-tabs python -m unittest discover -s runner -p 'test_*.py'
+      # A previous passing suite counts only for an identical Docker context.
+      # ls-files includes paths, file modes and blob IDs, including test fixtures.
+      - name: Identify transcription inputs
+        id: inputs
+        shell: bash
+        run: |
+          digest=$(git ls-files --stage -- Dockerfile .dockerignore runner/ \
+            scripts/import-song.py public/data/songs.json public/media/performance.mp4 \
+            'public/songs/*/performance.mp4' .github/workflows/check.yml | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Look up a passing transcription check
+        if: github.event_name != 'workflow_dispatch'
+        id: previous
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: runner-v1-${{ steps.inputs.outputs.digest }}
+          path: .cache/runner-passed
+      - name: Verify the transcription runner
+        shell: bash
+        env:
+          DIGEST: ${{ steps.inputs.outputs.digest }}
+          TESTED: ${{ steps.previous.outputs.cache-hit }}
+        run: |
+          if [[ "$TESTED" == true && -s .cache/runner-passed && "$(cat .cache/runner-passed)" == "$DIGEST" ]]; then
+            echo "Transcription checks already passed for these inputs."
+            exit 0
+          fi
+          docker build -t yt-guitar-tabs .
+          docker run --rm yt-guitar-tabs python -m unittest discover -s runner -p 'test_*.py'
+          mkdir -p .cache
+          echo "$DIGEST" > .cache/runner-passed

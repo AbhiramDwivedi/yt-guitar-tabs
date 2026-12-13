@@ -37,7 +37,7 @@ Generating new songs requires a transcription service. See [local and Cloudflare
 
 - [Nocturne player](public/nocturne/player.js) handles playback, gestures and drawing. [Timing and layout](public/nocturne/navigation.js) keep the score on the recording clock.
 - [Node server](server.js) provides a local preview. [Worker](worker/index.js) handles production sessions, saved tabs and job access.
-- Run `npm test` for the web and API tests. The [test workflow](.github/workflows/check.yml) also builds the runner and runs the Python suite in Docker.
+- Run `npm test` for the web and API tests. The [test workflow](.github/workflows/check.yml) runs the Python suite in Docker when the runner, test fixtures or build inputs change, or when no matching test result is available. Start a manual check to run both suites from scratch.
 - [Find possible chord slides](research/chord-slides/README.md) from a local score and an optional recording. The review tool leaves the score unchanged.
 - [Research notes](research/fingering-review.md) and [earlier video experiments](research/phrase-position/README.md) document past approaches. Agreement with a proposed fingering alone does not establish correctness.
 
