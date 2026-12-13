@@ -19,6 +19,12 @@ export async function videoDuration(url, {runnerOrigin, runnerSecret, fetchImpl 
       headers:{Authorization:'Bearer ' + runnerSecret}, redirect:'manual', signal:AbortSignal.timeout(15000),
     });
     if (!response.ok) {
+      if (response.status === 422) {
+        const problem = await response.json().catch(() => null);
+        return problem?.error === 'source_unavailable'
+          ? reply({error:'source_unavailable'}, 422)
+          : unavailable();
+      }
       await response.body?.cancel();
       return response.status === 429 ? reply({error:'runner_busy'}, 429) : unavailable();
     }

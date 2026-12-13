@@ -1,9 +1,12 @@
 """Run with the transcription environment to exercise the provider fallback without a network call."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from media import SourceDeliveryFailed, SourceUnavailable
 
 try:
     import generate
@@ -132,19 +135,31 @@ class ReviewsTests(unittest.TestCase):
         self.assertFalse(generate.still_picture(video))
         self.assertFalse(generate.still_picture(self.job / "missing.mp4"))
 
-    def test_source_delivery_failure_is_retryable_before_any_provider_call(self):
+    def test_source_failure_retryability_is_reported_before_any_provider_call(self):
         import subprocess
-        generate.save_json(self.job / "job.json", {"videoId":"practice005","mode":"preview","startSeconds":0})
-        with patch.object(generate.sys, "argv", ["generate", str(self.job)]), \
-                patch.dict(generate.os.environ, {"OPENROUTER_API_KEY":"test-grant"}), \
-                patch.object(generate.resource, "setrlimit"), patch.object(generate.threading, "Thread"), \
-                patch("media.subprocess.run", side_effect=subprocess.CalledProcessError(1, "yt-dlp")), \
-                patch("requests.sessions.Session.request") as provider:
-            generate.main()
-            provider.assert_not_called()
-        result = json.loads((self.job / "result.json").read_text())
-        self.assertEqual(result, {"status":"failed","retryable":True,"error":str(generate.SourceUnavailable()),
-                                  "diagnostics":{"phase":"media","reason":"source_unavailable"}})
+        video_id = "practice005"
+        failures = (
+            ("source_delivery_failed", True, SourceDeliveryFailed(), subprocess.TimeoutExpired("yt-dlp", 90)),
+            ("source_unavailable", False, SourceUnavailable(), subprocess.CalledProcessError(
+                1, "yt-dlp", stderr=f"ERROR: [youtube] {video_id}: Private video. https://private.invalid")),
+        )
+        for reason, retryable, error, extraction in failures:
+            with self.subTest(reason=reason):
+                job = self.job / reason
+                job.mkdir()
+                generate.save_json(job / "job.json", {"videoId":video_id,"mode":"preview","startSeconds":0})
+                with patch.object(generate.sys, "argv", ["generate", str(job)]), \
+                        patch.dict(generate.os.environ, {"OPENROUTER_API_KEY":"test-grant"}), \
+                        patch.object(generate.resource, "setrlimit"), patch.object(generate.threading, "Thread"), \
+                        patch("media.subprocess.check_output", side_effect=extraction), \
+                        patch("media.urlopen", side_effect=TimeoutError), \
+                        patch("requests.sessions.Session.request") as provider:
+                    generate.main()
+                    provider.assert_not_called()
+                result = json.loads((job / "result.json").read_text())
+                self.assertEqual(result, {"status":"failed","retryable":retryable,"error":str(error),
+                                          "diagnostics":{"phase":"media","reason":reason,"attempts":0,"receipts":0,
+                                                         "unpriced":0,"knownUsd":0.0}})
 
     def test_legacy_unusable_receipt_recovered_only_for_proven_slot(self):
         plan=[{"time":n} for n in range(6)]
@@ -185,6 +200,13 @@ class ReviewsTests(unittest.TestCase):
         self.assertEqual(generate.diagnostic(exc), {"httpStatus":403,"kind":"key_limit","limitSource":"openrouter_key_limit"})
         response._content = b'{"error":{"message":"Forbidden","metadata":{"limit_source":"another_policy"}}}'
         self.assertEqual(generate.diagnostic(exc), {"httpStatus":403,"kind":"provider_http"})
+        response.status_code = 402
+        for source, kind in generate.OPENROUTER_LIMITS.items():
+            with self.subTest(source=source):
+                response._content = json.dumps({
+                    "error":{"message":"This request requires more credits","metadata":{"limit_source":source}},
+                }).encode()
+                self.assertEqual(generate.diagnostic(exc), {"httpStatus":402,"kind":kind,"limitSource":source})
 
     def test_payment_fallback_then_partial(self):
         def partial(e, video, seconds, tuning, cache, checkpoint):
@@ -352,8 +374,10 @@ class GenerationAccountingTests(unittest.TestCase):
             notes = [{"start":.1,"end":.3,"pitch":64,"strength":.8,"velocity":90},
                      {"start":.6,"end":.9,"pitch":65,"strength":.8,"velocity":90}]
             serial = 0
-            def post(url, *, json, **_):
+            def post(url, *, json, headers, **_):
                 nonlocal serial
+                self.assertEqual(headers["HTTP-Referer"], "https://youtubetoguitartabs.com")
+                self.assertEqual(headers["X-OpenRouter-Title"], "YouTube to Guitar Tabs")
                 serial += 1
                 response = Mock()
                 if "position" in json["questions"]:
@@ -386,3 +410,14 @@ class GenerationAccountingTests(unittest.TestCase):
             self.assertIsNone(cost["allInUsd"])
             self.assertEqual(cost["providerAccounting"]["unreceiptedAttempts"],1)
             self.assertIsNone(cost["providerAccounting"]["totalUsd"])
+
+    def test_receipt_lookup_attributes_the_app(self):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"data":{"id":"fixture-receipt","total_cost":0.02}}'
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY":"offline-test-key"}), \
+                patch("requests.get", return_value=response) as get:
+            self.assertEqual(generate.generation_cost("fixture-receipt"), generate.usd("0.02"))
+        self.assertEqual(get.call_args.args[0], "https://openrouter.ai/api/v1/generation")
+        self.assertEqual(get.call_args.kwargs["headers"]["HTTP-Referer"], "https://youtubetoguitartabs.com")
+        self.assertEqual(get.call_args.kwargs["headers"]["X-OpenRouter-Title"], "YouTube to Guitar Tabs")

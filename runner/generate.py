@@ -16,12 +16,13 @@ import threading
 import time
 
 from accounting import Ledger, record_posts, usd
-from media import JobError, SourceUnavailable, prepare, ROOT, duration, still_picture, library_song
+from media import JobError, SourceError, prepare, ROOT, duration, still_picture, library_song
 
 sys.path.insert(0, str(Path(__file__).with_name("engine")))
 import requests
 from export_tab import write_outputs
 from fingerings import map_guitar, limit_sustains
+from openrouter_attribution import openrouter_headers
 import review as skill_review
 from review import MODEL, review_events, save_json
 from transcribe import detect, detector_info
@@ -118,7 +119,7 @@ def generation_cost(request_id):
         for attempt in range(3):
             try:
                 response = requests.get("https://openrouter.ai/api/v1/generation",
-                                        headers={"Authorization":"Bearer " + os.environ["OPENROUTER_API_KEY"]},
+                                        headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                                         params={"id":request_id}, timeout=(5, 10), allow_redirects=False)
                 if response.ok:
                     data = response.json()["data"]
@@ -147,6 +148,13 @@ def saved_reviews(work, events):
     return rows
 
 
+OPENROUTER_LIMITS = {
+    "openrouter_key_limit": "key_limit",
+    "openrouter_credits": "account_balance",
+    "openrouter_in_flight_budget": "in_flight_budget",
+}
+
+
 def diagnostic(exc):
     # Publish only known enums and explicit numeric estimates. Provider text can contain credentials.
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
@@ -160,15 +168,15 @@ def diagnostic(exc):
                 text = str(error.get("message", ""))[:2000].lower()
                 metadata = error.get("metadata") or {}
                 source = metadata.get("limit_source") if isinstance(metadata,dict) else None
-                if source in ("openrouter_key_limit","openrouter_credits","openrouter_in_flight_budget"):
+                if isinstance(source, str) and source in OPENROUTER_LIMITS:
                     details["limitSource"] = source
                 match = re.search(r"estimated (?:request )?cost(?: of| is|:)?\s*\$([0-9]{1,8}(?:\.[0-9]{1,12})?)",text)
                 if match:
                     details["estimatedRequestUsd"] = float(match.group(1))
             except (ValueError, TypeError, KeyError, AttributeError):
                 text = ""
-            if status == 403 and details.get("limitSource") == "openrouter_key_limit":
-                kind = "key_limit"
+            if "limitSource" in details:
+                kind = OPENROUTER_LIMITS[details["limitSource"]]
             elif any(s in text for s in ("estimated cost", "estimated request", "requires more credits",
                                        "can only afford", "more credits or fewer", "requested up to")):
                 kind = "request_estimate"
@@ -187,7 +195,7 @@ def diagnostic(exc):
 REVIEW_REASONS = {
     "reviews_disabled", "still_picture", "runner_restart", "basic_pitch_unavailable",
     "invalid_astra_tab", "invalid_model_output", "provider_http", "provider_connection",
-    "review_interrupted", "payment_required", "key_limit", "account_balance", "request_estimate",
+    "review_interrupted", "payment_required", "key_limit", "account_balance", "in_flight_budget", "request_estimate",
     "insufficient_credit_unspecified", "missing_price", "unmatched_charges", "allowance",
 }
 
@@ -218,8 +226,8 @@ def result_diagnostics(phase, reason, detector, accounting):
 
 def failure_diagnostics(job, exc):
     phase, reason, detector, accounting = "unknown", "generation_failed", None, None
-    if isinstance(exc, SourceUnavailable):
-        phase, reason = "media", "source_unavailable"
+    if isinstance(exc, SourceError):
+        phase, reason = "media", exc.reason
     elif isinstance(exc, DetectionError):
         phase, reason, detector = "detection", exc.reason, exc.detector
     try:
@@ -260,6 +268,8 @@ def notice_for(reason):
         return "OpenRouter reported insufficient credit for the review request."
     if kind == "account_balance":
         return "OpenRouter reported insufficient account credit for the review."
+    if kind == "in_flight_budget":
+        return "OpenRouter’s spending limit for requests in progress was reached. Wait for other requests to finish before resuming."
     return {401:"OpenRouter rejected the connected key. Reconnect to resume reviews.",
             402:"OpenRouter declined the fingering review request (HTTP 402).",
             429:"OpenRouter rate-limited the fingering review."}.get(reason.get("httpStatus"),
@@ -784,7 +794,7 @@ def main():
     try:
         result = generate(job, key)
     except JobError as exc:
-        result = {"status":"failed", "error":str(exc), "retryable":isinstance(exc, SourceUnavailable),
+        result = {"status":"failed", "error":str(exc), "retryable":isinstance(exc, SourceError) and exc.retryable,
                   "diagnostics":failure_diagnostics(job, exc)}
     except Exception as exc:
         result = {"status":"failed", "error":"The selected performance could not be transcribed.",

@@ -65,6 +65,48 @@ test('blank checkout shows sample estimates without fetching media and reflects 
   controller.abort();
 });
 
+test('only a confirmed unavailable source marks the current cloud link invalid', async t => {
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  let cloud = true;
+  let videoId = 'blocked0001';
+  let unavailable = false;
+  let receiveResponse;
+  const checked = () => new Promise(resolve => { receiveResponse = resolve; });
+  t.mock.method(globalThis, 'fetch', async path => {
+    const id = new URL(path, location).searchParams.get('id');
+    const result = id === 'blocked0001'
+      ? Response.json({error:'source_unavailable'}, {status:422})
+      : Response.json({error:'duration_unavailable'}, {status:503});
+    // Wait for the same JSON continuation the estimate uses before checking the UI.
+    const read = result.json.bind(result);
+    result.json = async () => {
+      const data = await read();
+      setImmediate(receiveResponse);
+      return data;
+    };
+    if (result.status === 503) setImmediate(receiveResponse);
+    return result;
+  });
+  const refresh = mountEstimate(controller.signal, mode => ({...input(mode),videoId}),
+    () => 'full', [], () => ({primary:true}), () => cloud, value => { unavailable = value; });
+
+  let response = checked();
+  refresh();
+  await response;
+  assert.equal(unavailable, true);
+  cloud = false;
+  refresh();
+  assert.equal(unavailable, false);
+  cloud = true;
+  videoId = 'unknown0001';
+  response = checked();
+  refresh();
+  await response;
+  assert.equal(unavailable, false);
+  assert.equal(element('estimate-full').textContent, '$2.20–$4.80/min');
+});
+
 test('consent keeps the estimate paired with its grant if duration changes', async () => {
   const controller = new AbortController();
   const dialog = element('signin-dialog');
@@ -143,4 +185,22 @@ test('a newly available full-track price must be reviewed before spending from a
   dialog.returnValue = 'continue';
   dialog.dispatchEvent(new Event('close'));
   await assert.rejects(decision, /updated full-track estimate/);
+});
+
+test('a declined Astra review asks for confirmation or offers a new key limit before retry', async t => {
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const dialog = element('signin-dialog');
+  dialog.showModal = () => { dialog.open = true; };
+  for (const issue of ['unknown','key_limit']) {
+    const grant = chooseGrant({...input('preview'),resumeReviews:true,paymentIssue:issue},
+      2,controller.signal,'/?job=sample',true);
+    assert.equal(dialog.open, true);
+    assert.equal(element('signin-title').textContent,
+      issue === 'key_limit' ? 'OpenRouter spending limit' : 'Resume Astra review?');
+    dialog.open = false;
+    dialog.returnValue = 'cancel';
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(await grant, 'cancel');
+  }
 });

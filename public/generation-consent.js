@@ -54,7 +54,8 @@ export function generationQuote(input, durationSeconds, catalog = false) {
   return {span, cost, time, error, seconds};
 }
 
-export function mountEstimate(signal, readInput, selectedMode, songs = [], selection = () => ({primary:true}), lookupEnabled = () => true) {
+export function mountEstimate(signal, readInput, selectedMode, songs = [], selection = () => ({primary:true}),
+    lookupEnabled = () => true, onSourceUnavailable = () => {}) {
   for (const song of songs) {
     if (Number.isFinite(song.durationSeconds) && song.durationSeconds > 0) durations.set(song.id, song.durationSeconds);
   }
@@ -62,6 +63,7 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
   let timer;
   let pending;
   let lookupId;
+  let unavailableId;
   function paint() {
     let full;
     let preview;
@@ -69,6 +71,8 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
     if (full) {
       try { preview = readInput('preview'); } catch { /* A malformed timestamp affects only the preview. */ }
     }
+    const unavailable = Boolean(full && lookupEnabled() && full.videoId === unavailableId);
+    onSourceUnavailable(unavailable);
     const seconds = durations.get(full?.videoId);
     const catalog = songs.some(song => song.id === full?.videoId);
     const selected = selectedMode();
@@ -89,7 +93,7 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
       : 'Audio-only tabs use no paid model calls.';
     const input = selected === 'full' ? full : preview;
     const quote = quotes[selected];
-    const renewal = connected && input && quote.cost && input.primaryReviewEnabled !== false
+    const renewal = !unavailable && connected && input && quote.cost && input.primaryReviewEnabled !== false
       && !grantDecision(input,remainingCredit() ?? Infinity).fits;
     const notice = byId('remote-limit-note');
     notice.hidden = !renewal;
@@ -102,7 +106,7 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
       byId('signin-estimate-label').textContent = selected === 'full' ? 'Full track estimate' : 'Preview estimate';
       byId('signin-span').textContent = quote.span || '';
       byId('signin-estimate-amount').textContent = quote.cost || '';
-      estimate.hidden = !input || !quote.cost;
+      estimate.hidden = unavailable || !input || !quote.cost;
     }
     return full?.videoId;
   }
@@ -118,12 +122,21 @@ export function mountEstimate(signal, readInput, selectedMode, songs = [], selec
     clearTimeout(timer);
     pending?.abort();
     lookupId = id;
+    unavailableId = undefined;
     if (!id || durations.has(id)) return;
     timer = setTimeout(async () => {
       const controller = new AbortController();
       pending = controller;
       try {
         const response = await fetch('/api/video-duration?' + new URLSearchParams({id}), {signal:controller.signal});
+        if (response.status === 422) {
+          const problem = await response.json();
+          if (problem?.error === 'source_unavailable' && !controller.signal.aborted && !signal.aborted && id === lookupId) {
+            unavailableId = id;
+            paint();
+          }
+          return;
+        }
         if (!response.ok) return;
         const {durationSeconds} = await response.json();
         if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
@@ -159,30 +172,35 @@ async function confirmPaid(input, signal) {
   const submit = byId('signin-confirm');
   const label = submit.firstElementChild ?? submit;
   const brand = submit.lastElementChild;
+  const estimate = byId('signin-estimate');
+  const estimateHidden = estimate.hidden;
   const saved = [title.textContent, description.textContent, label.textContent];
   if (brand) brand.hidden = true;
+  if (input.resumeReviews) estimate.hidden = true;
   const full = input.mode === 'full';
   const duration = secondsFor(input);
-  title.textContent = full ? 'Transcribe full track?' : 'Transcribe preview?';
-  description.textContent = (full && !duration
+  title.textContent = input.resumeReviews ? 'Resume Astra review?' : full ? 'Transcribe full track?' : 'Transcribe preview?';
+  description.textContent = input.resumeReviews ? 'The remaining passes will use your existing OpenRouter credits.'
+    : (full && !duration
     ? 'The duration is unknown. The price shown is per minute for the entire track. ' : '')
     + 'Astra will use your existing OpenRouter credits. The final cost depends on the recording.';
-  label.textContent = full ? 'Start full track' : 'Start preview';
+  label.textContent = input.resumeReviews ? 'Resume review' : full ? 'Start full track' : 'Start preview';
   try {
     if (!await confirmOpenRouter(signal)) return 'cancel';
-    if (full && duration !== secondsFor(input)) {
+    if (!input.resumeReviews && full && duration !== secondsFor(input)) {
       throw new Error('The video length is now available. Review the updated full-track estimate.');
     }
     return 'existing';
   } finally {
     [title.textContent, description.textContent, label.textContent] = saved;
+    estimate.hidden = estimateHidden;
     if (brand) brand.hidden = false;
   }
 }
 
 export async function chooseGrant(input, remaining, signal, returnTo, confirmStart = false) {
   const {renewal,short,requested,expiration,validity,fits} = grantDecision(input,remaining);
-  if (fits) return confirmStart ? confirmPaid(input, signal) : 'existing';
+  if (fits && input.paymentIssue !== 'key_limit') return confirmStart ? confirmPaid(input, signal) : 'existing';
   const title = byId('signin-title');
   const previousTitle = title.textContent;
   if (renewal || hasLibraryAccount()) title.textContent = 'OpenRouter spending limit';

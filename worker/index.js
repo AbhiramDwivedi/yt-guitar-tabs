@@ -2,6 +2,7 @@ import { entryDirectory, nocturneRedirect } from './nocturne-route.js';
 import {previewStudy, renderSharePage} from '../public/share.js';
 import { DurableObject } from 'cloudflare:workers';
 import { reviewEvent, reviewId, ReviewError } from './review.js';
+import { OPENROUTER_APP_HEADERS, OPENROUTER_APP_TITLE, OPENROUTER_ORIGIN } from './openrouter.js';
 
 import { generation, generationRoute, videoDuration } from './generation.js';
 import { getJob, reserveJob, listJobs, archivedResponse, observeJob, archivePending } from './library.js';
@@ -11,7 +12,6 @@ export { TranscriptionRunner } from './runner.js';
 
 const minute = 60_000;
 const accountLifetime = 30 * 24 * 60 * minute;
-const provider = 'https://openrouter.ai';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const authCookie = origin => origin.startsWith('https:') ? '__Host-tabSession' : 'tabSession';
@@ -86,7 +86,7 @@ const rejected = new Map([
   [409,'submit_conflicting_request'],[429,'submit_runner_busy'],[503,'submit_unavailable'],
 ]);
 const events = new Set([
-  ...rejected.values(),'submit_rejected','duration_runner_busy','duration_unavailable',
+  ...rejected.values(),'submit_rejected','duration_runner_busy','duration_unavailable','duration_source_unavailable',
   'auth_start','auth_start_error','auth_success','auth_denied','auth_callback_error','auth_session_missing',
 ]);
 
@@ -179,6 +179,7 @@ export default {
         if (url.pathname === '/auth/callback') count(env, ctx, 'auth_callback_error');
         if (url.pathname === '/api/video-duration' && response.status === 429) count(env, ctx, 'duration_runner_busy');
         if (url.pathname === '/api/video-duration' && response.status === 503) count(env, ctx, 'duration_unavailable');
+        if (url.pathname === '/api/video-duration' && response.status === 422) count(env, ctx, 'duration_source_unavailable');
       }
     }
     if (url.pathname.startsWith('/studies/') || url.searchParams.has('share')) {
@@ -251,14 +252,16 @@ export class TabSession extends DurableObject {
     await this.storage.setAlarm(Math.min(previous?.until ?? until,previous?.grantUntil ?? Infinity));
     await this.storage.put('session', {...previous, origin:url.origin, digest, verifier, state, returnTo, grantHours:grantExpiration === '1-hour' ? 1 : 24, until:previous?.until ?? until, consentUntil:until,
       ...(previous && {owner:previous.owner})});
-    const consent = new URL('/auth', provider);
+    const consent = new URL('/auth', OPENROUTER_ORIGIN);
     consent.search = new URLSearchParams({
-      callback_url:url.origin + '/auth/callback', state, key_label:'YT Guitar Tabs',
+      callback_url:url.origin + '/auth/callback', state, key_label:OPENROUTER_APP_TITLE,
       code_challenge:await hash(verifier), code_challenge_method:'S256',
       expiration:grantExpiration, limit:requested ?? this.env.OPENROUTER_KEY_LIMIT ?? '0.25',
     });
     count(this.env, this.ctx, 'auth_start');
-    return cookie(redirect(consent.href), url.origin, this.ctx.id + '.' + secret, Boolean(previous?.owner));
+    const response = redirect(consent.href);
+    response.headers.set('Referrer-Policy', 'strict-origin');
+    return cookie(response, url.origin, this.ctx.id + '.' + secret, Boolean(previous?.owner));
   }
 
   async exchange(url, digest) {
@@ -282,8 +285,8 @@ export class TabSession extends DurableObject {
       return back(url.origin, pending.returnTo, 'denied');
     }
     try {
-      const resp = await this.upstream(provider + '/api/v1/auth/keys', {
-        method:'POST', headers:{'Content-Type':'application/json'}, redirect:'manual', signal:AbortSignal.timeout(20_000),
+      const resp = await this.upstream(OPENROUTER_ORIGIN + '/api/v1/auth/keys', {
+        method:'POST', headers:{...OPENROUTER_APP_HEADERS, 'Content-Type':'application/json'}, redirect:'manual', signal:AbortSignal.timeout(20_000),
         body:JSON.stringify({code, code_verifier:pending.verifier, code_challenge_method:'S256'}),
       });
       if (!resp.ok) throw new Error('exchange');
@@ -324,8 +327,8 @@ export class TabSession extends DurableObject {
   async status(session) {
     try {
       const key = await this.open(session.sealed, session.origin);
-      const resp = await this.upstream(provider + '/api/v1/key', {
-        headers:{Authorization:'Bearer ' + key}, redirect:'manual', signal:AbortSignal.timeout(12_000),
+      const resp = await this.upstream(OPENROUTER_ORIGIN + '/api/v1/key', {
+        headers:{...OPENROUTER_APP_HEADERS, Authorization:'Bearer ' + key}, redirect:'manual', signal:AbortSignal.timeout(12_000),
       });
       if (resp.status === 401 || resp.status === 403) {
         await this.expireGrant(session);

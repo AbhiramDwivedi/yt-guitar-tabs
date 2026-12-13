@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 import requests
+from openrouter_attribution import openrouter_headers
 from review import save_json
 from fingerings import limit_sustains
 
@@ -151,7 +152,7 @@ def transcribe_pass(ledger, video, start, stop, duration, tuning, gaps, basic, d
     payload = {"model":MODEL, "input":[{"role":"user","content":content}],
                "reasoning":{"effort":"high"}, "stream":False}
     response = ledger.post(requests.post, "astra-recheck" if draft is not None else "astra-full", ENDPOINT,
-                           headers={"Authorization":"Bearer "+os.environ["OPENROUTER_API_KEY"]},
+                           headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                            json=payload, allow_redirects=False, timeout=(15, None))
     response.raise_for_status()
     data = response.json()

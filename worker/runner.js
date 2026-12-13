@@ -237,8 +237,18 @@ export class TranscriptionRunner extends DurableObject {
       });
     }
     if (creating && result.ok) {
-      await this.ctx.storage.put('job', JSON.parse(body).id);
-      await this.ctx.storage.setAlarm(Date.now() + 5000);
+      const storage = this.ctx.storage;
+      if (existing) {
+        const {status} = await result.clone().json().catch(() => ({}));
+        if (status === 'queued' || status === 'processing') {
+          const [savedStatus] = JSON.parse(await storage.get('checkpoint') ?? '[]');
+          // A fast retry may finish at the same coverage before the alarm sees
+          // it running. Keep the recovery snapshot and invalidate its marker.
+          if (savedStatus === 'ready' || savedStatus === 'failed') await storage.delete('checkpoint');
+        }
+      }
+      await storage.put('job', spec.id);
+      await storage.setAlarm(Date.now() + 5000);
     }
     return result;
   }

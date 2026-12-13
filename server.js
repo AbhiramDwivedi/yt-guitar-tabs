@@ -10,9 +10,9 @@ import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import serveStatic from 'serve-static';
 import { reviewEvent, reviewId, ReviewError } from './worker/review.js';
+import { OPENROUTER_APP_HEADERS, OPENROUTER_APP_TITLE, OPENROUTER_ORIGIN } from './worker/openrouter.js';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
-const openrouter = 'https://openrouter.ai';
 const minute = 60_000;
 const token = () => randomBytes(32).toString('base64url');
 
@@ -244,13 +244,14 @@ export function createTabServer({
       const verifier = token();
       sessions.set(pendingId, {origin, state, verifier, returnTo, jobs:session?.jobs, until:now() + 10 * minute});
       setCookie(res, cookieName, pendingId, secure);
-      const authorize = new URL('/auth', openrouter);
+      const authorize = new URL('/auth', OPENROUTER_ORIGIN);
       authorize.search = new URLSearchParams({
         callback_url: origin + '/auth/callback',
         code_challenge: createHash('sha256').update(verifier).digest('base64url'),
         code_challenge_method: 'S256',
-        state, key_label: 'YT Guitar Tabs', limit: requested ?? keyLimit, expiration: expiration ?? keyExpiration,
+        state, key_label: OPENROUTER_APP_TITLE, limit: requested ?? keyLimit, expiration: expiration ?? keyExpiration,
       });
+      res.setHeader('Referrer-Policy', 'strict-origin');
       return redirect(res, authorize.href);
     }
 
@@ -268,8 +269,8 @@ export function createTabServer({
       if (!code) return returnToPlayer(res, origin, session.returnTo, 'denied');
 
       try {
-        const response = await fetchImpl(openrouter + '/api/v1/auth/keys', {
-          method:'POST', headers:{'Content-Type':'application/json'},
+        const response = await fetchImpl(OPENROUTER_ORIGIN + '/api/v1/auth/keys', {
+          method:'POST', headers:{...OPENROUTER_APP_HEADERS, 'Content-Type':'application/json'},
           body:JSON.stringify({code, code_verifier:verifier, code_challenge_method:'S256'}),
           redirect:'error', signal:AbortSignal.timeout(20_000),
         });
@@ -290,8 +291,8 @@ export function createTabServer({
     if (pathname === '/api/connection') {
       if (!session?.key) return json(res, 200, {connected:false});
       try {
-        const response = await fetchImpl(openrouter + '/api/v1/key', {
-          headers:{Authorization:'Bearer ' + session.key}, redirect:'error', signal:AbortSignal.timeout(12_000),
+        const response = await fetchImpl(OPENROUTER_ORIGIN + '/api/v1/key', {
+          headers:{...OPENROUTER_APP_HEADERS, Authorization:'Bearer ' + session.key}, redirect:'error', signal:AbortSignal.timeout(12_000),
         });
         if (response.status === 401 || response.status === 403) {
           sessions.delete(id);

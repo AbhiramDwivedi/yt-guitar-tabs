@@ -60,14 +60,16 @@ export function connectionExpired() {
   notice('Your OpenRouter connection expired. Reconnect from Transcribe your own.');
 }
 
-export async function refreshConnection() {
+export async function refreshConnection(signal) {
   try {
-    const response = await fetch('/api/connection', {cache:'no-store'});
+    const response = await fetch('/api/connection', {cache:'no-store', signal});
     if (!response.ok) throw new Error('Connection unavailable');
     const state = await response.json();
+    if (signal?.aborted) return null;
     render(state);
     return state.connected === true;
   } catch {
+    if (signal?.aborted) return null;
     setConnected(false);
     account.hidden = true;
     notice('OpenRouter connection status is unavailable. Refresh to try again.');

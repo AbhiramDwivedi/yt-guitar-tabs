@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {astraNotice, canRetryJob, generationRequestSignal, reviewProgress, stepStates} from '../public/generation-steps.js';
+import {astraNotice, astraPaymentIssue, canRetryJob, generationRequestSignal, reviewProgress, stepStates} from '../public/generation-steps.js';
 
 test('offers job retries only for explicitly zero secondary allowance', () => {
   assert.equal(canRetryJob({retryable:true,secondaryBudgetUsd:0}),true);
@@ -89,6 +89,13 @@ test('archived 402 and estimate notices preserve the reason without claiming a s
   assert.ok(astraNotice(decline, 0).startsWith('Your audio draft is ready. ' + decline));
   assert.ok(astraNotice(estimate, 1).startsWith('Your tab is saved. ' + estimate));
   assert.match(astraNotice(estimate, 1), /balance and the spending limit/);
+  assert.equal(astraPaymentIssue(decline), 'unknown');
+  const credits = 'OpenRouter reported insufficient account credit for the review.';
+  assert.equal(astraPaymentIssue(credits), 'account_balance');
+  assert.match(astraNotice(credits, 0), /Check your OpenRouter balance before resuming/);
+  const key = 'OpenRouter reported a spending limit on the connected key.';
+  assert.equal(astraPaymentIssue(key), 'key_limit');
+  assert.match(astraNotice(key, 1), /Check the spending limit for this key before resuming/);
   assert.equal(astraNotice('OpenRouter rate-limited the fingering review.', 0), 'OpenRouter rate-limited the fingering review.');
   assert.doesNotMatch(astraNotice(undefined, 2), /balance/);
 });

@@ -16,7 +16,7 @@ import time
 import threading
 from urllib.parse import urlsplit
 
-from media import youtube_duration
+from media import SourceUnavailable, youtube_duration
 
 ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}")
 ASSETS = {
@@ -83,6 +83,8 @@ def submission(data):
 
 
 class Durations:
+    SOURCE_UNAVAILABLE = object()
+
     def __init__(self):
         self.cache = OrderedDict()
         self.active = set()
@@ -100,9 +102,13 @@ class Durations:
                 raise Problem(429, "Metadata lookup busy")
             self.active.add(video_id)
         try:
-            seconds = youtube_duration(video_id)
+            try:
+                seconds = youtube_duration(video_id)
+            except SourceUnavailable:
+                seconds = self.SOURCE_UNAVAILABLE
+            ttl = 60 if seconds is None or seconds is self.SOURCE_UNAVAILABLE else 86400
             with self.lock:
-                self.cache[video_id] = (time.monotonic() + (86400 if seconds else 60), seconds)
+                self.cache[video_id] = (time.monotonic() + ttl, seconds)
                 if len(self.cache) > 512:
                     self.cache.popitem(last=False)
             return seconds
@@ -333,6 +339,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != "GET" or not re.fullmatch(r"[A-Za-z0-9_-]{11}", parts[2]):
                     raise Problem(400, "Invalid metadata request")
                 seconds = self.server.durations.get(parts[2])
+                if seconds is Durations.SOURCE_UNAVAILABLE:
+                    raise Problem(422, "source_unavailable")
                 if seconds is None:
                     raise Problem(503, "Duration unavailable")
                 result = {"durationSeconds":seconds}

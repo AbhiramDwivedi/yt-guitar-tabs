@@ -5,6 +5,7 @@ import os
 import subprocess
 
 import requests
+from openrouter_attribution import openrouter_headers
 from review import candidates, ENDPOINT, MODEL, save_json
 
 PROMPT = ("Three frames of the same guitar performance in time order: just before the attack, at the attack, "
@@ -33,7 +34,7 @@ def review_one(video, seconds, event, tuning, cache):
     question += " | ".join(f"{key} = {description}" for key, description in options.items())
     payload = {"model": MODEL, "state":[PROMPT, *(image(video, at) for at in times)],
                "questions":{"fingering":{"type":"choice","instructions":question,"criteria":dict.fromkeys(options)}}}
-    response = requests.post(ENDPOINT, headers={"Authorization":"Bearer " + os.environ["OPENROUTER_API_KEY"]},
+    response = requests.post(ENDPOINT, headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                              json=payload, timeout=(20,180), allow_redirects=False)
     response.raise_for_status()
     data = response.json()

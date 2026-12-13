@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
+from media import SourceUnavailable
 from service import Durations, Handler, Jobs, Problem, ThreadingHTTPServer, save, submission
 
 
@@ -206,6 +207,11 @@ class RunnerTests(unittest.TestCase):
         with patch("service.youtube_duration", return_value=None) as lookup:
             for _ in range(2):
                 self.assertEqual(request("GET", "/video-duration/practice005")[0], 503)
+            lookup.assert_called_once()
+        with patch("service.youtube_duration", side_effect=SourceUnavailable) as lookup:
+            for _ in range(2):
+                status, _, body = request("GET", "/video-duration/practice006")
+                self.assertEqual((status, json.loads(body)), (422, {"error":"source_unavailable"}))
             lookup.assert_called_once()
         for method in ("GET","POST","HEAD","DELETE"):
             self.assertEqual(request(method, path, auth=False)[0], 401)

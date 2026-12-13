@@ -17,6 +17,7 @@ test('only aggregate outcomes and private terminal diagnostics reach D1', async 
     outboundService:async req => {
       const path = new URL(req.url).pathname;
       if (path === '/api/v1/auth/keys') return Response.json({key:'fixture', user_id:'private-name'});
+      if (path === '/video-duration/practice002') return Response.json({error:'source_unavailable'},{status:422});
       if (path.startsWith('/video-duration/')) return new Response(null,{status:429});
       if (path === '/jobs') return Response.json({status:'failed',diagnostics:{...diagnostics,name:'private-name'}});
       return new Response(null,{status:503});
@@ -34,6 +35,9 @@ test('only aggregate outcomes and private terminal diagnostics reach D1', async 
   await get('/api/connection');
   await get('/api/generations/' + crypto.randomUUID());
   await get('/api/video-duration?id=practice001');
+  const unavailable = await get('/api/video-duration?id=practice002');
+  assert.equal(unavailable.status, 422);
+  assert.deepEqual(await unavailable.json(), {error:'source_unavailable'});
   await get('/auth/callback?code=private-name');
   assert.equal((await post('{}')).status,401);
   const start = async () => {
@@ -59,7 +63,7 @@ test('only aggregate outcomes and private terminal diagnostics reach D1', async 
   assert.ok(results.every(r => r.hour % 3600000 === 0));
   assert.deepEqual(Object.fromEntries(results.map(r => [r.event,r.count])),{
     auth_session_missing:1,auth_start:2,auth_denied:1,auth_callback_error:1,auth_success:1,
-    duration_runner_busy:1,submit_not_connected:1,submit_invalid:2,
+    duration_runner_busy:1,duration_source_unavailable:1,submit_not_connected:1,submit_invalid:2,
   });
 
   const env = {LIBRARY:db,ARTIFACTS:{put:async () => ({size:5})},RUNNER_ORIGIN:'https://runner.example',RUNNER_SECRET:'fixture'};

@@ -170,6 +170,8 @@ test('a local recheck uses the connected grant, charges once per event, and reus
     fetchImpl:async (url, options) => {
       if (url.endsWith('/auth/keys')) return Response.json({key:'local-review-fixture'});
       assert.equal(options.headers.Authorization, 'Bearer local-review-fixture');
+      assert.equal(options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+      assert.equal(options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
       assert.equal(new URL(url).pathname, '/api/alpha/decisions');
       paidCalls++;
       return Response.json({answers:{fingering:{choice:'A',confidence:.8,probabilities:{A:.8,unclear:.2}}},usage:{cost:.0003}});
@@ -193,9 +195,10 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   const a = await app.start(returnTo);
   const b = await app.start();
   assert.equal(a.response.status, 303);
+  assert.equal(a.response.headers.get('referrer-policy'), 'strict-origin');
   assert.match(a.response.headers.get('set-cookie'), /__Host-tabSession=.+; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
   assert.equal(a.consent.origin + a.consent.pathname, 'https://openrouter.ai/auth');
-  for (const [key,value] of Object.entries({callback_url:origin + callback, code_challenge_method:'S256', key_label:'YT Guitar Tabs', limit:'0.25', expiration:'1-hour'})) {
+  for (const [key,value] of Object.entries({callback_url:origin + callback, code_challenge_method:'S256', key_label:'YouTube to Guitar Tabs', limit:'0.25', expiration:'1-hour'})) {
     assert.equal(a.consent.searchParams.get(key), value);
   }
   assert.notEqual(a.cookie,b.cookie);
@@ -212,6 +215,8 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   assert.ok(!grant.includes('fixture'));
   const [exchange] = app.calls;
   assert.equal(exchange.url,'https://openrouter.ai/api/v1/auth/keys');
+  assert.equal(exchange.options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+  assert.equal(exchange.options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
   const body = JSON.parse(exchange.options.body);
   assert.equal(body.code, 'fixture-code');
   assert.equal(body.code_challenge_method, 'S256');
@@ -222,6 +227,8 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   assert.deepEqual(await status.json(), {connected:true, limit:0.25, remaining:0.24, expiresAt:app.expiresAt});
   assert.equal(app.calls.at(-1).url,'https://openrouter.ai/api/v1/key');
   assert.equal(app.calls.at(-1).options.headers.Authorization,'Bearer fixture-secret-key');
+  assert.equal(app.calls.at(-1).options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+  assert.equal(app.calls.at(-1).options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
   assert.deepEqual(await (await app.request('/api/connection', b.cookie)).json(), {connected:false});
   assert.equal((await app.request('/auth/disconnect',grant,{method:'POST',headers:{origin:'https://elsewhere.test'}})).status,403);
   assert.deepEqual(await (await app.request('/auth/disconnect',grant,{method:'POST',headers:{origin}})).json(),{connected:false});
@@ -322,6 +329,7 @@ test('generated media belongs to the session that submitted the YouTube clip', a
 
 test('public duration metadata uses only the runner and validates the returned duration', async t => {
   let value = 19;
+  let failure;
   let calls = 0;
   const app = await setup(t, {
     runnerOrigin:'https://runner.example', runnerSecret:'metadata-test',
@@ -329,6 +337,7 @@ test('public duration metadata uses only the runner and validates the returned d
       assert.equal(url, 'https://runner.example/video-duration/practice005');
       assert.equal(options.headers.Authorization, 'Bearer metadata-test');
       calls++;
+      if (failure) return Response.json(failure, {status:422});
       return Response.json({durationSeconds:value, extra:'private'});
     },
   });
@@ -343,6 +352,12 @@ test('public duration metadata uses only the runner and validates the returned d
   assert.deepEqual(await result.json(), {durationSeconds:19});
   assert.equal(result.headers.get('set-cookie'), null);
   value = -1;
+  assert.equal((await app.request(path)).status, 503);
+  failure = {error:'source_unavailable', extra:'private'};
+  const unavailable = await app.request(path);
+  assert.equal(unavailable.status, 422);
+  assert.deepEqual(await unavailable.json(), {error:'source_unavailable'});
+  failure = {error:'unknown_runner_error'};
   assert.equal((await app.request(path)).status, 503);
 });
 

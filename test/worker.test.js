@@ -25,7 +25,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   let withheld = false;
   let revoked = false;
   const worker = new Miniflare(convertV4MiniflareOptions({
-    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','../public/nocturne/shared.js','review.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
+    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','../public/nocturne/shared.js','review.js','openrouter.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
     modulesRoot:'.', compatibilityDate:'2026-12-09',
     bindings:{SESSION_ENCRYPTION_KEY:randomBytes(32).toString('base64'),RUNNER_ORIGIN:'https://runner.example',RUNNER_SECRET:'fixture-runner'},
     d1Databases:['LIBRARY'], r2Buckets:['ARTIFACTS'],
@@ -63,6 +63,8 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
         return new Response(new Uint8Array([8,7]), {status:206,headers:{'content-range':'bytes 0-1/25'}});
       }
       assert.equal(url.origin, 'https://openrouter.ai');
+      assert.equal(req.headers.get('HTTP-Referer'), 'https://youtubetoguitartabs.com');
+      assert.equal(req.headers.get('X-OpenRouter-Title'), 'YouTube to Guitar Tabs');
       if (url.pathname === '/api/v1/auth/keys') {
         const grant = await req.json();
         const challenge = createHash('sha256').update(grant.code_verifier).digest('base64url');
@@ -174,8 +176,10 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   assert.equal(start.status, 303, await start.clone().text());
   assert.match(start.headers.get('set-cookie'), /HttpOnly; SameSite=Lax; Secure/);
   const consent = new URL(start.headers.get('location'));
+  assert.equal(start.headers.get('referrer-policy'), 'strict-origin');
   assert.equal(consent.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(consent.searchParams.get('callback_url'), origin + '/auth/callback');
+  assert.equal(consent.searchParams.get('key_label'), 'YouTube to Guitar Tabs');
   assert.equal(consent.searchParams.get('limit'), '0.25');
   assert.equal(consent.searchParams.get('expiration'), '1-hour');
   const pending = cookieOf(start);

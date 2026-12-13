@@ -143,6 +143,8 @@ class AstraTests(unittest.TestCase):
         self.assertEqual(self.post.call_count, 2)
         for call in self.post.call_args_list:
             self.assertEqual(call.args[0], "https://openrouter.ai/api/v1/responses")
+            self.assertEqual(call.kwargs["headers"]["HTTP-Referer"], "https://youtubetoguitartabs.com")
+            self.assertEqual(call.kwargs["headers"]["X-OpenRouter-Title"], "YouTube to Guitar Tabs")
             payload = call.kwargs["json"]
             self.assertEqual(payload["model"], "openai/gpt-6.3-astra")
             self.assertEqual(payload["reasoning"]["effort"], "high")

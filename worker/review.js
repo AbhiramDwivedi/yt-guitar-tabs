@@ -1,3 +1,5 @@
+import { OPENROUTER_APP_HEADERS, OPENROUTER_ORIGIN } from './openrouter.js';
+
 const model = 'google/gemini-decision-1';
 
 export class ReviewError extends Error {
@@ -69,8 +71,8 @@ export async function reviewEvent(input, key, readAsset, fetchImpl = fetch) {
   };
   let response;
   try {
-    response = await fetchImpl('https://openrouter.ai/api/alpha/decisions', {
-      method:'POST', headers:{Authorization:'Bearer ' + key, 'Content-Type':'application/json'},
+    response = await fetchImpl(OPENROUTER_ORIGIN + '/api/alpha/decisions', {
+      method:'POST', headers:{...OPENROUTER_APP_HEADERS, Authorization:'Bearer ' + key, 'Content-Type':'application/json'},
       body:JSON.stringify(body), redirect:'manual', signal:AbortSignal.timeout(180_000),
     });
   } catch {

@@ -14,6 +14,7 @@ import numpy as np
 import requests
 
 from accounting import track_review_item
+from openrouter_attribution import openrouter_headers
 from review import save_json
 
 
@@ -256,7 +257,7 @@ def ask(item, video, seconds):
         "Choose unclear when visible finger contact or picking cannot distinguish the whole placement. "
         "Return only JSON with choice (one listed letter or unclear) and visible_contact (boolean)."
     )
-    response = requests.post(ENDPOINT, headers={"Authorization":"Bearer " + os.environ["OPENROUTER_API_KEY"]},
+    response = requests.post(ENDPOINT, headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                              json={"model":MODEL, "response_format":{"type":"json_object"}, "messages":[
                                  {"role":"user", "content":[{"type":"text", "text":prompt}, *images]}]},
                              timeout=(20, 300), allow_redirects=False)

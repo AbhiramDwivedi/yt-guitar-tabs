@@ -46,9 +46,9 @@ export async function listJobs(env, owner) {
 
 const phases = new Set(['media','detection','review','export','complete','unknown']);
 const reasons = new Set([
-  'ok','reviews_disabled','still_picture','source_unavailable','no_notes','basic_pitch_unavailable',
+  'ok','reviews_disabled','still_picture','source_unavailable','source_delivery_failed','no_notes','basic_pitch_unavailable',
   'generation_failed','runner_restart','invalid_astra_tab','invalid_model_output','provider_http',
-  'provider_connection','review_interrupted','payment_required','key_limit','account_balance',
+  'provider_connection','review_interrupted','payment_required','key_limit','account_balance','in_flight_budget',
   'request_estimate','insufficient_credit_unspecified','missing_price','unmatched_charges','allowance',
 ]);
 
