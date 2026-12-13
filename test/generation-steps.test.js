@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {canRetryJob, generationRequestSignal, reviewProgress, stepStates} from '../public/generation-steps.js';
+import {astraNotice, canRetryJob, generationRequestSignal, reviewProgress, stepStates} from '../public/generation-steps.js';
 
 test('offers job retries only for explicitly zero secondary allowance', () => {
   assert.equal(canRetryJob({retryable:true,secondaryBudgetUsd:0}),true);
@@ -81,4 +81,14 @@ test('primary coverage alone cannot confirm legacy second reviews or override au
   const ready = {status:'ready',reviewCoverage:{reviewed:4,total:4}};
   assert.equal(stepStates(ready,new Set())[2], 'unconfirmed');
   assert.equal(stepStates({...ready,primaryReviewEnabled:false},new Set())[2], 'skipped');
+});
+
+test('archived 402 and estimate notices preserve the reason without claiming a specific balance', () => {
+  const decline = 'OpenRouter declined the fingering review request (HTTP 402).';
+  const estimate = 'OpenRouter declined the estimated cost of the review request.';
+  assert.ok(astraNotice(decline, 0).startsWith('Your audio draft is ready. ' + decline));
+  assert.ok(astraNotice(estimate, 1).startsWith('Your tab is saved. ' + estimate));
+  assert.match(astraNotice(estimate, 1), /balance and the spending limit/);
+  assert.equal(astraNotice('OpenRouter rate-limited the fingering review.', 0), 'OpenRouter rate-limited the fingering review.');
+  assert.doesNotMatch(astraNotice(undefined, 2), /balance/);
 });

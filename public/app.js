@@ -1,5 +1,5 @@
 import { checkoutPath, playerReturn } from './nocturne/checkout.js';
-import {generationRequestSignal} from './generation-steps.js';
+import {astraNotice, generationRequestSignal} from './generation-steps.js';
 import {updateSharePage} from './share.js';
 import { mountAnalysis } from './analysis.js';
 import { mountCost } from './cost.js';
@@ -486,9 +486,7 @@ async function loadReviews(song, signal, files) {
     count.hidden = false;
   }
   if (astraReview && valid) {
-    reviewNotice = (typeof votes.notice === 'string' && votes.notice.trim())
-      || (passCoverage?.reviewed > 0 ? 'Astra’s corrections are applied to the tab and downloads.'
-        : 'Astra review has not completed a pass yet.');
+    reviewNotice = astraNotice(votes.notice, passCoverage?.reviewed);
   }
 
   const model = byId('review-model');

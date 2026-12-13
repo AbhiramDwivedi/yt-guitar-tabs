@@ -54,3 +54,14 @@ export function generationRequestSignal(signal, timeoutMs = 15000) {
   const deadline = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
+
+// Older archived reviews have a public notice but no structured stop reason.
+export function astraNotice(notice, reviewed) {
+  const message = typeof notice === 'string' ? notice.trim() : '';
+  if (/^OpenRouter (declined .*\(HTTP 402\)|declined the estimated cost|reported insufficient|reported a spending limit)/.test(message)) {
+    const saved = reviewed === 0 ? 'Your audio draft is ready.' : 'Your tab is saved.';
+    return saved + ' ' + message + ' Check your OpenRouter balance and the spending limit for this key before resuming.';
+  }
+  return message || (reviewed > 0 ? 'Astra’s corrections are applied to the tab and downloads.'
+    : 'Astra review has not completed a pass yet.');
+}

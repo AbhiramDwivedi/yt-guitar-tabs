@@ -195,7 +195,7 @@ export async function chooseGrant(input, remaining, signal, returnTo, confirmSta
   if (input.resumeReviews || input.reviewEngine !== 'astra') estimate.hidden = true;
   if (input.reviewEngine !== 'astra') accuracy.textContent = 'A clear view of the fretboard helps Gemini check the fingerings.';
   const usage = input.reviewEngine === 'astra'
-    ? 'GPT-6.3 Astra uses credits to check and revise the tab.'
+    ? 'Astra uses your existing credits. Approving a limit does not add funds to your OpenRouter account.'
     : 'Gemini Decisions 1 uses credits to check fingerings.';
   const provisional = input.reviewEngine === 'astra' && input.mode === 'full' && !input.resumeReviews && !secondsFor(input)
     ? 'The duration is unknown. This limit covers an estimated minute. Longer tracks may need a higher limit. ' : '';
