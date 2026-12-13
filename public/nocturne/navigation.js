@@ -47,6 +47,39 @@ export function fretSize(step, width, rows, cinema) {
   return cinema ? Math.min(26, step * 0.8) : Math.min(step * 0.97, width * (rows === 1 ? 0.038 : 0.036));
 }
 
+// Fast runs can crowd consecutive double-digit frets. Stretch just
+// the crowded intervals, keeping notes in a chord together. Interpolate
+// both ways so the playhead and finger drags use the same printed scale.
+export function spaceFrets(events, width, size, moving) {
+  const unit = size / pixelsPerSecond(width, moving);
+  const edges = new Map();
+  let extra = 0;
+  const halfWidth = note => unit * ((note.fret >= 10 ? 0.94 : 0.58) + (note.natural_harmonic ? 0.75 : 0));
+  const printed = events.map(event => {
+    let time = event.time + extra;
+    for (const note of event.notes) {
+      if (edges.has(note.string)) time = Math.max(time, edges.get(note.string) + halfWidth(note));
+    }
+    for (const note of event.notes) edges.set(note.string, time + halfWidth(note));
+    extra = time - event.time;
+    return { ...event, time };
+  });
+  if (!extra) return null;
+
+  function convert(time, from, to) {
+    const i = positionAt(from, time, event => event.time);
+    if (i < 0) return time;
+    const elapsed = time - from[i].time;
+    if (i === from.length - 1) return to[i].time + elapsed;
+    return to[i].time + elapsed * (to[i + 1].time - to[i].time) / (from[i + 1].time - from[i].time);
+  }
+  return {
+    events: printed,
+    toScore: time => convert(time, events, printed),
+    toMedia: time => convert(time, printed, events),
+  };
+}
+
 export function makeLines(events) {
   const starts = [];
   for (const [index, event] of events.entries()) {

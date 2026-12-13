@@ -12,7 +12,7 @@ import { createOpalVelvet } from './opal-velvet.js';
 import { createPixel } from './pixel.js';
 import { createStarlight, starHues } from './starlight.js';
 import { chordAccents, createGlowRenderer, glowFrame, nextGlow, noteEnergy, resolveGlow, soundingNotes, spotlightHues } from './glow.js';
-import { attackAt, fretSize, hitColumn, layoutScore, lineAt, makeLines, mountTabGestures, scoreClock, slideColumns } from './navigation.js';
+import { attackAt, fretSize, hitColumn, layoutScore, lineAt, makeLines, mountTabGestures, scoreClock, slideColumns, spaceFrets } from './navigation.js';
 import { createScrubFrames } from './scrub-frames.js';
 import { createSnowfall, iceHues } from './snowfall.js';
 import { createScrubAudio } from './scrub-audio.js';
@@ -36,6 +36,9 @@ let pendingTime = null;
 let stringCount = 6;
 let frames, scrub;
 let events = [];
+let shared, spacing;
+const scoreTime = time => spacing?.toScore(time) ?? time;
+const mediaTime = time => spacing?.toMedia(time) ?? time;
 let starts = [];
 let openingPage = 0;
 const targets = [];
@@ -236,8 +239,15 @@ function score(t, w, H) {
   const rowHeight = H / rows,
     step = rowHeight / (stringCount + (rows === 1 ? 1.55 : 1.15)),
     sz = fretSize(step, w, rows, cinema);
-  slides ??= slideColumns(events, w, sz, moving);
-  const layout = layoutScore(events, starts, openingPage, t, rows, moving, w, singleStart, slides);
+  if (!slides) {
+    if (shared) {
+      spacing = spaceFrets(events, w, sz, moving);
+      starts = makeLines(spacing?.events ?? events);
+      singleStart = null;
+    }
+    slides = slideColumns(spacing?.events ?? events, w, sz, moving);
+  }
+  const layout = layoutScore(spacing?.events ?? events, starts, openingPage, scoreTime(t), rows, moving, w, singleStart, slides);
   singleStart = layout.singleStart;
   const { active, activeRow, lines, lightPositions, left, right, head } = layout;
   const showHead = !moving || (rows === 1 && canvas.classList.contains('dragging'));
@@ -412,8 +422,8 @@ window.addEventListener('pagehide', () => scrub?.end());
 let resumeAfterDrag = false;
 let dragStart;
 mountTabGestures(canvas, {
-  currentTime,
-  get duration() { return Number(seek.max); },
+  currentTime: () => scoreTime(currentTime()),
+  get duration() { return scoreTime(Number(seek.max)); },
   get moving() { return moving; },
   hitTest: (x, y) => hitColumn(targets, x, y, canvas.clientWidth, canvas.clientHeight, rows),
   begin(origin) {
@@ -422,13 +432,14 @@ mountTabGestures(canvas, {
     resumeAfterDrag = !v.paused;
     v.pause();
     canvas.classList.add('dragging');
-    scrub.begin(origin);
+    scrub.begin(mediaTime(origin));
   },
   preview(time, offset) {
     if (dragStart !== null) singleStart = dragStart + offset;
-    previewAt(time);
+    previewAt(mediaTime(time));
   },
-  finish(time, cancelled) {
+  finish(position, cancelled) {
+    const time = mediaTime(position);
     scrub.end();
     canvas.classList.remove('dragging');
     if (cancelled) singleStart = dragStart;
@@ -642,6 +653,8 @@ function playPerformance(song, data, params) {
   scrubPrompt(false);
 
   events = data.events;
+  shared = !!song.share;
+  spacing = null;
   slides = null;
   stringCount = data.strings;
   pendingTime = openingTime(song, events, params, location.pathname.startsWith('/nocturne/'));
