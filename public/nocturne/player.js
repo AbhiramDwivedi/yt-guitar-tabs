@@ -390,7 +390,8 @@ function seekTo(time) {
   frames.finish();
   pendingTime = time;
   if (v.readyState >= 1) {
-    v.currentTime = time;
+    // A redundant seek to zero clears the poster in WebKit before the first frame is visible.
+    if (time !== 0 || v.currentTime !== 0) v.currentTime = time;
     pendingTime = null;
     if (!v.seeking) frames.reveal();
   }
