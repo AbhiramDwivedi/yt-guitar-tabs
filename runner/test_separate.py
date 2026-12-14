@@ -80,12 +80,13 @@ class SeparationTests(unittest.TestCase):
         self.assertEqual(separate.chunk_starts(10, 4, 3), [0, 3, 6])
         self.assertEqual(separate.chunk_starts(4, 4, 3), [0])
 
-    def test_checkpoint_hash_prefix_is_checked(self):
+    def test_checkpoint_full_hash_is_checked(self):
         path = self.root / separate.CHECKPOINT
         path.write_bytes(b"not a checkpoint")
         with self.assertRaises(ValueError):
             separate.verify(path)
-        self.assertEqual(separate.CHECKPOINT_SHA256_PREFIX, "34c22ccb")
+        self.assertTrue(separate.CHECKPOINT_SHA256.startswith(separate.CHECKPOINT.rsplit("-", 1)[1].split(".")[0]))
+        self.assertEqual(len(separate.CHECKPOINT_SHA256), 64)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ import numpy as np
 MODEL_NAME = "htdemucs_6s"
 CHECKPOINT = "5c90dfd2-34c22ccb.th"
 # Demucs names each checkpoint by its signature and the first 8 hex digits of its SHA-256.
-CHECKPOINT_SHA256_PREFIX = CHECKPOINT.rsplit("-", 1)[1].split(".")[0]
+CHECKPOINT_SHA256 = "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd"
 CHECKPOINT_URL = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/" + CHECKPOINT
 SAMPLE_RATE = 44_100
 # Below about -40 dB relative to the mix, the guitar stem is leakage rather than a part.
@@ -37,7 +37,7 @@ def checkpoint_path():
 
 def verify(path):
     with path.open("rb") as stream:
-        if not hashlib.file_digest(stream, "sha256").hexdigest().startswith(CHECKPOINT_SHA256_PREFIX):
+        if hashlib.file_digest(stream, "sha256").hexdigest() != CHECKPOINT_SHA256:
             raise ValueError("Demucs checkpoint failed SHA-256 verification")
 
 
