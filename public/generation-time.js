@@ -13,7 +13,7 @@ export function stageTimes({seconds, preview, catalog, reviewEngine, fullSong = 
   const notes = preview ? [15, 30] : [Math.max(15, seconds * .12), 30 + seconds * .17];
   // Demucs ran at about 0.45x real time on four CPU threads in an offline check.
   // The range allows for slower hosts and loading the model. Hosted runs were not measured.
-  const separate = fullSong ? [5 + seconds * .3, 20 + seconds * 1.2] : [0, 0];
+  const separate = fullSong ? [5 + seconds * .3, 20 + seconds * 1.8] : [0, 0];
   const detect = [notes[0] + separate[0], notes[1] + separate[1]];
   const gemini = preview ? [Math.max(2, 45 * previewScale), Math.max(5, 75 * previewScale)]
     : [Math.max(2, 1.2 * seconds), Math.max(5, 2.6 * seconds)];
