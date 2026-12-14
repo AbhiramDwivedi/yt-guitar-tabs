@@ -48,6 +48,20 @@ class EvaluateTests(unittest.TestCase):
         np.testing.assert_allclose(candidates["mix without drums, bass and vocals"],
                                    sources[[2, 4, 5]].sum(0).mean(0))
 
+    def test_picks_solos_and_accompaniment_from_every_player(self):
+        names = [f"{player:02d}_{style}{excerpt}-100-A_{kind}_mic.wav"
+                 for player in range(6) for style in ("BN", "Funk", "Jazz", "Rock", "SS")
+                 for excerpt in (1, 2, 3) for kind in ("comp", "solo")][:360]
+        for count in (8, 12, 24):
+            picked = evaluate.pick_recordings(iter(names), count)
+            self.assertEqual(len(picked), count)
+            self.assertEqual(sum("_solo_" in name for name in picked), count // 2)
+            self.assertEqual({name[:2] for name in picked}, {f"{p:02d}" for p in range(6)})
+        self.assertEqual(evaluate.pick_recordings([], 12), [])
+
+    def test_default_clip_fits_the_band_samples(self):
+        self.assertLess(evaluate.SECONDS, 6.8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ stems without guitar (drums, bass and vocals from the MUSDB18 sample) at several
 levels. Each way of preparing the audio is transcribed with GAPS and scored against
 the labels, so the full-song switch is kept only for a way that beats the mix.
 
-    python research/full-song/evaluate.py --guitarset DIR --clips 12 --out results.json
+    python research/full-song/evaluate.py --guitarset DIR --clips 24 --out results.json
 
 Run it in the runner's uv environment, with musdb installed for the band stems.
 """
@@ -24,6 +24,7 @@ SR = 44_100
 TUNING = [64, 59, 55, 50, 45, 40]
 LEVELS_DB = (-12, -6, 0, 6)  # guitar level against the band
 BAND = ("drums", "bass", "vocals")
+SECONDS = 6.75  # the MUSDB18 sample tracks run about 6.8 s, so a longer clip finds no band
 
 
 def jams_notes(path):
@@ -83,6 +84,22 @@ def read_mono(path):
     return audio.mean(1)
 
 
+def pick_recordings(recordings, count):
+    """Spread count recordings evenly over the players, half accompaniment and half solo.
+
+    GuitarSet names each excerpt's comp and solo takes next to each other, so stepping
+    through one sorted list with an even step picks only one kind.
+    """
+    recordings = list(recordings)
+    pools = [sorted(path for path in recordings if kind in Path(path).name) for kind in ("_comp_", "_solo_")]
+    picked = []
+    for i in range(count):
+        pool = pools[i % 2] or pools[(i + 1) % 2]
+        if pool:
+            picked.append(pool[int((i + .5) / count * len(pool))])
+    return sorted(picked)
+
+
 def band_clips(seconds):
     """Yield stereo band stems without guitar from the MUSDB18 sample (downloads about 150 MB once)."""
     import musdb
@@ -98,8 +115,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--guitarset", required=True, type=Path,
                         help="folder holding GuitarSet's audio_mono-mic and annotation folders")
-    parser.add_argument("--clips", type=int, default=12)
-    parser.add_argument("--seconds", type=float, default=7.0)
+    parser.add_argument("--clips", type=int, default=24)
+    parser.add_argument("--seconds", type=float, default=SECONDS)
     parser.add_argument("--out", type=Path, default=Path("full-song-evaluation.json"))
     args = parser.parse_args()
 
@@ -109,8 +126,12 @@ def main():
 
     model = separate.load_model()
     names = list(model.sources)
-    recordings = sorted((args.guitarset / "audio_mono-mic").glob("*_mic.wav"))[:: max(1, 360 // args.clips)][:args.clips]
+    recordings = pick_recordings((args.guitarset / "audio_mono-mic").glob("*_mic.wav"), args.clips)
+    if not recordings:
+        sys.exit(f"No GuitarSet recordings in {args.guitarset / 'audio_mono-mic'}")
     bands = list(band_clips(args.seconds))
+    if not bands:
+        sys.exit(f"No MUSDB18 band clip is {args.seconds} s long. Lower --seconds (the sample tracks run about 6.8 s).")
     rows = []
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)

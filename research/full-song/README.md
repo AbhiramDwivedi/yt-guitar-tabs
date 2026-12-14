@@ -15,10 +15,10 @@ Each row also records the guitar's share of the mix, so a rule that picks the mi
 ```sh
 cd runner
 uv run --no-project --python 3.12 --with-requirements requirements.txt --with musdb \
-  python ../research/full-song/evaluate.py --guitarset ~/data/GuitarSet --clips 12
+  python ../research/full-song/evaluate.py --guitarset ~/data/GuitarSet --clips 24
 ```
 
-Download GuitarSet's `audio_mono-mic` and `annotation` folders into the folder that `--guitarset` names. The script downloads the MUSDB18 sample, about 150 MB, the first time. Twelve clips at four levels take about 20 minutes on four CPU cores.
+Download GuitarSet's `audio_mono-mic` and `annotation` folders into the folder that `--guitarset` names. The script downloads the MUSDB18 sample, about 150 MB, the first time. The clips are 6.75 seconds, the length of the band samples, and are split evenly between accompaniment and solo takes across all six players. Twenty-four clips at four levels take about 40 minutes on four CPU cores.
 
 GuitarSet is solo acoustic guitar. The results say nothing yet about distorted electric guitar or songs with two guitars.
 
