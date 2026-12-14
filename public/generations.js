@@ -698,7 +698,9 @@ export async function waitForJob(id, {signal, navigate = navigatePage, requestDr
       if (canRetryJob(job)) edit.textContent = 'Return to link to resume';
       edit.onclick = () => {
         const url = 'https://youtu.be/' + job.videoId + (job.startSeconds ? '?t=' + job.startSeconds : '');
-        const draft = {url, mode:job.mode, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full'};
+        // Keep the job's own choices, so a band recording is not resubmitted as a solo.
+        const draft = {url, mode:job.mode, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full',
+          reviewSelection:reviewSelection(job)};
         if (canRetryJob(job)) {
           const input = youtubeInput(url, job.mode);
           if (job.primaryReviewEnabled !== undefined) input.primaryReviewEnabled = job.primaryReviewEnabled;

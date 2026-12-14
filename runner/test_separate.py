@@ -69,6 +69,17 @@ class SeparationTests(unittest.TestCase):
         report = json.loads(next(self.root.glob("guitar-*.json")).read_text())
         self.assertEqual(report["guitarShare"], 0)
 
+    def test_long_songs_are_separated_in_overlapping_chunks_without_seams(self):
+        mix = separate.read_mix(self.video)
+        whole = np.concatenate(list(separate.split(StandIn(), mix)), axis=-1)
+        chunked = list(separate.split(StandIn(), mix, chunk_seconds=1.5, overlap_seconds=.25))
+        self.assertEqual(len(chunked), 4)
+        joined = np.concatenate(chunked, axis=-1)
+        self.assertEqual(joined.shape, (len(SOURCES), 2, mix.shape[1]))
+        np.testing.assert_allclose(joined, whole, atol=1e-5)
+        self.assertEqual(separate.chunk_starts(10, 4, 3), [0, 3, 6])
+        self.assertEqual(separate.chunk_starts(4, 4, 3), [0])
+
     def test_checkpoint_hash_prefix_is_checked(self):
         path = self.root / separate.CHECKPOINT
         path.write_bytes(b"not a checkpoint")

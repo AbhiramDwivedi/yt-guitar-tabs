@@ -19,7 +19,7 @@ Open the [local player](http://localhost:4188/) and choose **Transcribe your own
 
 ## Test the runner without Docker
 
-The runner's Python tests run in the same uv environment as the local runner. From `runner/`, the first two commands download the GAPS and Demucs checkpoints and check their hashes. The third runs every runner test, including the full-song checks on a synthesized band recording with a known guitar part.
+The runner's Python tests run in the same uv environment as the local runner. From `runner/`, the first two commands download the GAPS and Demucs checkpoints and check their hashes. The third runs every runner test. [The full-song evaluation](../research/full-song/README.md) measures separation quality on real recordings.
 
 ```sh
 cd runner

@@ -22,7 +22,7 @@ export function generationStep(job) {
   if (stage.includes('score and downloads')) return {index:3};
   const review = reviewProgress(stage);
   if (review) return {index:2, complete:review.metered && review.done === review.total};
-  if (stage.startsWith('Detecting guitar notes')) return {index:1};
+  if (stage.startsWith('Detecting guitar notes') || stage.startsWith('Separating the guitar')) return {index:1};
   if (stage.includes('performance video')) return {index:0};
   return {};
 }

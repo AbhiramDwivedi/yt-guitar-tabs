@@ -16,6 +16,8 @@ test('shows reported progress without marking optional or interrupted reviews co
   assert.deepEqual(states('queued'), Array(4).fill('unconfirmed'));
   assert.equal(states('processing','Preparing the performance video')[0], 'current');
   assert.equal(states('processing','Detecting guitar notes with Basic Pitch')[1], 'current');
+  assert.deepEqual(states('processing','Separating the guitar from the full song'),
+    ['complete','current','unconfirmed','unconfirmed']);
   assert.deepEqual(states('processing','Gemini Decisions 1 · 13 of 479 note groups'),
     ['complete','complete','current','unconfirmed']);
   assert.deepEqual(states('failed'), ['complete','complete','unconfirmed','unconfirmed']);
