@@ -11,7 +11,7 @@ export function stageTimes({seconds, preview, catalog, reviewEngine, fullSong = 
   // allows for fixed startup, the high end scales that observed rate.
   const prepare = preview ? [2, 30] : catalog ? [1, 3] : [20, Math.max(30, 26 * seconds / 15)];
   const notes = preview ? [15, 30] : [Math.max(15, seconds * .12), 30 + seconds * .17];
-  // Demucs ran at about 0.45x real time on four CPU threads in an offline check.
+  // Demucs ran at about 0.3-0.45x real time on four CPU threads and 1.5x on two in offline checks.
   // The range allows for slower hosts and loading the model. Hosted runs were not measured.
   const separate = fullSong ? [5 + seconds * .3, 20 + seconds * 1.8] : [0, 0];
   const detect = [notes[0] + separate[0], notes[1] + separate[1]];
