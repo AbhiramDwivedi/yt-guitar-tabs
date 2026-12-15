@@ -49,7 +49,7 @@ export function generationQuote(input, durationSeconds, catalog = false) {
   if (error) return {span:'', cost:'', time:'', error, seconds};
   const span = seconds ? formatClock(start) + '–' + formatClock(Math.max(start + 1, Math.round(start + seconds))) : 'From 0:00';
   const cost = priceRange(projection(seconds ?? 60, input), seconds ? '' : '/min');
-  const stages = seconds && stageTimes({seconds, preview, catalog, reviewEngine:input.reviewEngine});
+  const stages = seconds && stageTimes({seconds, preview, catalog, reviewEngine:input.reviewEngine, fullSong:input.audioSource === 'mix'});
   const time = stages ? formatTime(totalTime(stages, input.primaryReviewEnabled !== false)) : '';
   return {span, cost, time, error, seconds};
 }
@@ -155,7 +155,7 @@ function grantDecision(input, remaining) {
   const expiration = full ? '1-day' : '1-hour';
   const validity = full ? '24 hours' : 'one hour';
   const seconds = secondsFor(input) ?? 60;
-  const stages = stageTimes({seconds, preview:!full, reviewEngine:input.reviewEngine});
+  const stages = stageTimes({seconds, preview:!full, reviewEngine:input.reviewEngine, fullSong:input.audioSource === 'mix'});
   const [, estimatedHigh] = totalTime(stages, true);
   const needed = input.reviewEngine === 'astra' ? Math.min(23 * 3600, estimatedHigh + 120)
     : full ? Math.min(23 * 3600, Math.max(900, 2 * seconds)) : 180;

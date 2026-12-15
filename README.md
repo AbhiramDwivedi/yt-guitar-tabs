@@ -39,6 +39,14 @@ The [local command](scripts/agent-tab.py) creates an audio draft on your compute
 
 Choose **Cloud** for optional hosted processing with OpenRouter. For hosting instructions, see [local and Cloudflare setup](docs/self-hosting.md).
 
+### Full songs
+
+With **Cloud** selected, turn on **Full song with other instruments** for a recording with a band or vocals. Before note detection, the runner separates the guitar with [Demucs](https://github.com/facebookresearch/demucs) `htdemucs_6s` ([separate.py](runner/engine/separate.py)). It is a six-stem model with its own guitar stem. GAPS, Basic Pitch and Astra then hear only that stem. A song with almost no guitar stops before any paid review.
+
+- **Several guitars:** all guitar parts end up in one stem, so rhythm and lead are transcribed together.
+- **Bleed:** keys, vocals and bass can leak into the stem and add stray notes. The guitar stem is the weakest of the model's six.
+- **Time:** separation runs on the CPU, at about a third of real time on 4 cores and slower on 2, so a 4-minute song adds about 1 to 6 minutes. The model weights add about 80 MB to the runner image.
+
 ## Development
 
 - [Nocturne player](public/nocturne/player.js) handles playback, gestures and drawing. [Timing and layout](public/nocturne/navigation.js) keep the score on the recording clock.

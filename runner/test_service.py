@@ -58,6 +58,23 @@ class RunnerTests(unittest.TestCase):
             self.jobs.submit(self.spec, key, resume_reviews=True)
         self.assertEqual(conflict.exception.status, 409)
 
+    def test_full_song_separation_is_part_of_the_job_and_needs_a_current_review_path(self):
+        paid = {**self.spec, "reviewEngine":"astra", "apiKey":"fixture", "audioSource":"mix"}
+        free = {**self.spec, "primaryReviewEnabled":False, "audioSource":"mix"}
+        for request in (paid, free):
+            spec, key = submission(request)
+            self.assertEqual(spec["audioSource"], "mix")
+        for request in ({**paid, "audioSource":"solo"}, {**paid, "audioSource":True},
+                        {**self.spec, "apiKey":"fixture", "audioSource":"mix"}):
+            with self.subTest(request=request), self.assertRaises(Problem):
+                submission(request)
+        spec, key = submission(paid)
+        self.assertEqual(self.jobs.submit(spec, key)["audioSource"], "mix")
+        solo, _ = submission({**self.spec, "id":spec["id"], "reviewEngine":"astra", "apiKey":"fixture"})
+        with self.assertRaises(Problem) as conflict:
+            self.jobs.submit(solo, key)
+        self.assertEqual(conflict.exception.status, 409)
+
     def test_idempotent_keyless_recovery(self):
         spec, key = submission({**self.spec, "apiKey":"test-connected-key"})
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:

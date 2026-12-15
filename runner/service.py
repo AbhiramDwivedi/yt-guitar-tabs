@@ -48,7 +48,7 @@ class Problem(Exception):
 
 
 def submission(data):
-    if not isinstance(data, dict) or set(data) - {"id", "videoId", "startSeconds", "mode", "apiKey", "resumeReviews", "secondaryBudgetUsd", "secondaryReviewMode", "primaryReviewEnabled", "reviewEngine"}:
+    if not isinstance(data, dict) or set(data) - {"id", "videoId", "startSeconds", "mode", "apiKey", "resumeReviews", "secondaryBudgetUsd", "secondaryReviewMode", "primaryReviewEnabled", "reviewEngine", "audioSource"}:
         raise Problem(400, "Invalid generation request")
     job_id, video_id, key = data.get("id"), data.get("videoId"), data.get("apiKey")
     primary = data.get("primaryReviewEnabled", True)
@@ -69,6 +69,11 @@ def submission(data):
         spec["reviewEngine"] = "astra"
     if not primary:
         spec.update(primaryReviewEnabled=False, secondaryBudgetUsd=0)
+    if "audioSource" in data:
+        # Only the current review paths read a separated stem. Older Gemini reviews assume a solo recording.
+        if data["audioSource"] != "mix" or (primary and spec.get("reviewEngine") != "astra"):
+            raise Problem(400, "Invalid audio source")
+        spec["audioSource"] = "mix"
     if "secondaryReviewMode" in data:
         review_mode = data["secondaryReviewMode"]
         if review_mode not in ("full", "sampled"):
@@ -159,6 +164,8 @@ class Jobs:
                 summary["primaryReviewEnabled"] = False
             if "reviewEngine" in spec:
                 summary["reviewEngine"] = spec["reviewEngine"]
+            if "audioSource" in spec:
+                summary["audioSource"] = spec["audioSource"]
             if "secondaryBudgetUsd" in spec:
                 summary["secondaryBudgetUsd"] = spec["secondaryBudgetUsd"]
             return summary

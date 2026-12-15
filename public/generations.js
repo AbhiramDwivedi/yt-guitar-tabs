@@ -198,6 +198,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     } catch { /* Submission checks that the draft can be saved before proceeding. */ }
   }
   const primary = byId('plan-primary');
+  const fullSong = byId('plan-full-song');
   let previous;
   try { previous = JSON.parse(draft.signature); } catch { /* A fresh form has no saved request. */ }
   if (previous && reviewSelection(previous).primary && !previous.reviewEngine &&
@@ -208,12 +209,18 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   legacyButton.hidden = !legacy;
   legacyButton.textContent = legacy?.retry ? 'Resume previous Gemini transcription (uses credits)'
     : 'Open previous Gemini transcription';
-  primary.checked = (draft.reviewSelection || reviewSelection(previous || {})).primary;
+  const restored = draft.reviewSelection || reviewSelection(previous || {});
+  primary.checked = restored.primary;
+  fullSong.checked = restored.fullSong === true;
   function selection() {
-    return {primary:primary.checked};
+    return {primary:primary.checked, fullSong:fullSong.checked};
+  }
+  // Separation runs only in the cloud runner; the local agent command transcribes the recording as is.
+  function requested() {
+    return {...selection(), fullSong:fullSong.checked && byId('use-cloud').checked};
   }
   function readInput(kind) {
-    return plannedInput(youtubeInput(url.value, kind), selection());
+    return plannedInput(youtubeInput(url.value, kind), requested());
   }
   const callback = new URL(location.href);
   mountCheckoutAccount(signal, callback.searchParams.get('library') === '1');
@@ -260,7 +267,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
 
   function setBusy(busy) {
     url.disabled = remoteOpen.disabled = preview.disabled = full.disabled = legacyButton.disabled = busy;
-    cloud.disabled = agent.disabled = byId('local-open').disabled = primary.disabled = byId('library-signin').disabled = busy;
+    cloud.disabled = agent.disabled = byId('local-open').disabled = primary.disabled = fullSong.disabled = byId('library-signin').disabled = busy;
     form.setAttribute('aria-busy', String(busy));
   }
   function save() {
@@ -284,6 +291,9 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     byId('processing-help').textContent = cloud.checked
       ? 'Run on our servers with your OpenRouter account.'
       : 'Give your coding agent a free SKILL.md to run on your computer. No sign-in required.';
+    byId('full-song-summary').textContent = fullSong.checked
+      ? 'Demucs separates the guitar from vocals, drums, bass and keys first. Other instruments can still add stray notes.'
+      : 'For a solo guitar recording. Turn on for a song with a band or vocals.';
     byId('review-title').textContent = cloud.checked ? 'GPT-6.3 Astra review' : 'Video review';
     byId('review-summary').textContent = !cloud.checked
       ? (primary.checked ? 'Your agent checks notes and fingerings against the video.' : 'Create an audio-only tab on your computer.')
@@ -309,7 +319,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
       url.removeAttribute('aria-invalid');
     }
   }
-  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, selection, () => cloud.checked, showSourceAvailability);
+  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, requested, () => cloud.checked, showSourceAvailability);
   function edited() {
     mode = full.checked ? 'full' : 'preview';
     message.textContent = linkError.textContent = '';
@@ -319,7 +329,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     refreshEstimate();
   }
   url.addEventListener('input', edited, {signal});
-  for (const control of [agent, cloud, primary, preview, full]) control.addEventListener('change', edited, {signal});
+  for (const control of [agent, cloud, primary, fullSong, preview, full]) control.addEventListener('change', edited, {signal});
   let announced = false;
   observeConnection(value => {
     connected = value;
@@ -726,11 +736,14 @@ export async function waitForJob(id, {signal, navigate = navigatePage, requestDr
       if (canRetryJob(job)) edit.textContent = 'Return to link to resume';
       edit.onclick = () => {
         const url = 'https://youtu.be/' + job.videoId + (job.startSeconds ? '?t=' + job.startSeconds : '');
-        const draft = {url, mode:job.mode, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full'};
+        // Keep the job's own choices, so a band recording is not resubmitted as a solo.
+        const draft = {url, mode:job.mode, allowance:job.secondaryBudgetUsd ?? '',reviewMode:job.secondaryReviewMode || 'full',
+          reviewSelection:reviewSelection(job)};
         if (canRetryJob(job)) {
           const input = youtubeInput(url, job.mode);
           if (job.primaryReviewEnabled !== undefined) input.primaryReviewEnabled = job.primaryReviewEnabled;
           if (job.reviewEngine) input.reviewEngine = job.reviewEngine;
+          if (job.audioSource) input.audioSource = job.audioSource;
           if (job.secondaryBudgetUsd !== undefined && job.secondaryBudgetUsd !== null) {
             Object.assign(input,{secondaryReviewMode:draft.reviewMode,secondaryBudgetUsd:job.secondaryBudgetUsd});
           }
@@ -795,7 +808,7 @@ export function mountReviewRetry(job, reloadReviews, {signal, paymentIssue} = {}
         const response = await fetch('/api/generations', {
           method:'POST', signal:generationRequestSignal(signal, 60_000), headers:{'Content-Type':'application/json'},
           body:JSON.stringify({requestId:job.id, videoId:job.videoId, mode:job.mode, startSeconds:job.startSeconds, resumeReviews:true,
-            ...(astra ? {primaryReviewEnabled:true,reviewEngine:'astra'} : {})}),
+            ...(astra ? {primaryReviewEnabled:true,reviewEngine:'astra'} : {}), ...(job.audioSource ? {audioSource:job.audioSource} : {})}),
         });
         if (!response.ok) {
           checking = response.status >= 500;

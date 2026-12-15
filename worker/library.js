@@ -17,8 +17,8 @@ function fromRow(row) {
 }
 
 function publicJob(record) {
-  const {id, videoId, mode, startSeconds, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine, status, title, artist, stage, error, reviewCoverage, retryable} = record;
-  return {id, videoId, mode, startSeconds, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine, status, title, artist, stage, error, reviewCoverage, retryable:retryable === true};
+  const {id, videoId, mode, startSeconds, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine, audioSource, status, title, artist, stage, error, reviewCoverage, retryable} = record;
+  return {id, videoId, mode, startSeconds, secondaryBudgetUsd, secondaryReviewMode, primaryReviewEnabled, reviewEngine, audioSource, status, title, artist, stage, error, reviewCoverage, retryable:retryable === true};
 }
 
 export async function getJob(env, owner, id) {
@@ -30,7 +30,7 @@ export async function reserveJob(env, owner, id, spec) {
   await env.LIBRARY.prepare(`INSERT INTO library_jobs (owner,id,runner_id,video_id,mode,start_seconds,secondary_budget_usd,secondary_review_mode,primary_review_enabled,created_at,next_check,details)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO NOTHING`)
     .bind(owner,id,spec.runnerId || crypto.randomUUID(),spec.videoId,spec.mode,spec.startSeconds,spec.secondaryBudgetUsd ?? null,
-      spec.secondaryReviewMode ?? 'full',spec.primaryReviewEnabled === false ? 0 : 1,now,now,JSON.stringify({requestedSecondaryBudgetUsd:spec.requestedSecondaryBudgetUsd,reviewEngine:spec.reviewEngine})).run();
+      spec.secondaryReviewMode ?? 'full',spec.primaryReviewEnabled === false ? 0 : 1,now,now,JSON.stringify({requestedSecondaryBudgetUsd:spec.requestedSecondaryBudgetUsd,reviewEngine:spec.reviewEngine,audioSource:spec.audioSource})).run();
   return getJob(env, owner, id);
 }
 
@@ -46,7 +46,7 @@ export async function listJobs(env, owner) {
 
 const phases = new Set(['media','detection','review','export','complete','unknown']);
 const reasons = new Set([
-  'ok','reviews_disabled','still_picture','source_unavailable','source_delivery_failed','no_notes','basic_pitch_unavailable',
+  'ok','reviews_disabled','still_picture','source_unavailable','source_delivery_failed','no_notes','basic_pitch_unavailable','guitar_separation_unavailable',
   'generation_failed','runner_restart','invalid_astra_tab','invalid_model_output','provider_http',
   'provider_connection','review_interrupted','payment_required','key_limit','account_balance','in_flight_budget',
   'request_estimate','insufficient_credit_unspecified','missing_price','unmatched_charges','allowance',
@@ -69,7 +69,7 @@ function diagnosticsFor({status, diagnostics}) {
 
 function jobDetails(summary, requestedSecondaryBudgetUsd, diagnostics) {
   const {title, artist, stage, error, reviewCoverage, retryable} = summary;
-  return JSON.stringify({title, artist, stage, error, reviewCoverage, retryable:retryable === true, requestedSecondaryBudgetUsd, reviewEngine:summary.reviewEngine, diagnostics});
+  return JSON.stringify({title, artist, stage, error, reviewCoverage, retryable:retryable === true, requestedSecondaryBudgetUsd, reviewEngine:summary.reviewEngine, audioSource:summary.audioSource, diagnostics});
 }
 
 // The caller captures revision before contacting the runner. A reply from an
@@ -194,7 +194,7 @@ async function archiveReady(env, record, summary, lease, fetchImpl) {
       SELECT archive_prefix,? FROM library_jobs WHERE ${claim} AND archive_prefix IS NOT NULL`).bind(gcTime,...args),
     db.prepare(`DELETE FROM library_archive_gc WHERE prefix=? AND EXISTS (SELECT 1 FROM library_jobs WHERE ${claim})`).bind(prefix,...args),
     db.prepare(`UPDATE library_jobs SET archive_prefix=?,archive_details=?,archived_revision=revision,
-      status='ready',details=?,next_check=NULL,lease=NULL,lease_until=0 WHERE ${claim}`).bind(prefix,details,jobDetails({...final,reviewEngine:record.reviewEngine},record.requestedSecondaryBudgetUsd,diagnostics),...args),
+      status='ready',details=?,next_check=NULL,lease=NULL,lease_until=0 WHERE ${claim}`).bind(prefix,details,jobDetails({...final,reviewEngine:record.reviewEngine,audioSource:record.audioSource},record.requestedSecondaryBudgetUsd,diagnostics),...args),
   ]);
 }
 
@@ -211,7 +211,7 @@ async function reconcile(env, record, now, fetchImpl) {
       if (response.status === 404 && now - record.createdAt > 10*minute) {
         await env.LIBRARY.prepare(`UPDATE library_jobs SET status='failed',details=?,next_check=NULL
           WHERE owner=? AND id=? AND lease=?`)
-          .bind(JSON.stringify({requestedSecondaryBudgetUsd:record.requestedSecondaryBudgetUsd,reviewEngine:record.reviewEngine,missingRunner:true,error:'The recording is unavailable on the media server.'}),record.owner,record.id,lease).run();
+          .bind(JSON.stringify({requestedSecondaryBudgetUsd:record.requestedSecondaryBudgetUsd,reviewEngine:record.reviewEngine,audioSource:record.audioSource,missingRunner:true,error:'The recording is unavailable on the media server.'}),record.owner,record.id,lease).run();
       }
       return;
     }

@@ -10,6 +10,9 @@ pretty-midi==0.2.11.post0
 PyGuitarPro==0.11
 torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp312-cp312-linux_x86_64.whl#sha256=4856f9d6925121d13c2df07aa7580b767f449dfe71ae5acde9c27535d5da4840 ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.12"
 torch==2.5.1 ; sys_platform != "linux" or platform_machine != "x86_64" or python_version != "3.12"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.5.1%2Bcpu-cp312-cp312-linux_x86_64.whl#sha256=b7fbd9c264dcbe28efb061364c76d3770eb13ae692d2982949b583edfb9ed7f5 ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.12"
+torchaudio==2.5.1 ; sys_platform != "linux" or platform_machine != "x86_64" or python_version != "3.12"
+demucs==4.0.1
 torchlibrosa==0.1.0
 piano-transcription-inference @ https://github.com/xavriley/piano_transcription_inference/archive/7568dc7f78b625e40cf9776e2806d164006610e3.tar.gz#sha256=f6ac16e27d0d9c59c16e22d49446fb2f017a165aca66e99307d0ab670aef1aaf
 requests==2.34.2

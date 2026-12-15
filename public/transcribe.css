@@ -155,7 +155,7 @@
   }
   & .link-field:has(:focus-visible) { outline:2px solid #c3d4ff; outline-offset:2px; }
   & #youtube-url::placeholder { color:#97979f; }
-  & :is(#processing-help,#link-help,#checkout-error,#review-summary,#checkout-billing,#remote-limit-note,#checkout-status) {
+  & :is(#processing-help,#link-help,#checkout-error,#full-song-summary,#review-summary,#checkout-billing,#remote-limit-note,#checkout-status) {
     margin-top:6px;
     color:var(--muted);
     font-size:14px;
@@ -186,7 +186,7 @@
   & .processing input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
   & .processing label:has(:focus-visible) { outline:2px solid #c3d4ff; }
   & #processing-help { margin-top:10px; text-wrap:pretty; }
-  & .agent-mode :is(.length-options label > span:last-child,#checkout-billing,#remote-limit-note) { display:none; }
+  & .agent-mode :is(.length-options label > span:last-child,#checkout-billing,#remote-limit-note,.full-song-choice,#full-song-summary) { display:none; }
   & .review-choice {
     display:flex;
     justify-content:space-between;
@@ -195,7 +195,7 @@
     margin:calc(var(--space) - 9px) 0 -8px;
     cursor:pointer;
   }
-  & #plan-primary {
+  & :is(#plan-primary,#plan-full-song) {
     appearance:none;
     width:44px;
     height:26px;
@@ -207,7 +207,7 @@
     color:#fff;
     cursor:pointer;
   }
-  & #plan-primary::before {
+  & :is(#plan-primary,#plan-full-song)::before {
     content:"";
     display:block;
     width:20px;
@@ -215,8 +215,8 @@
     border-radius:50%;
     background:currentColor;
   }
-  & #plan-primary:checked { background:var(--ink); color:var(--paper); }
-  & #plan-primary:checked::before { transform:translateX(18px); }
+  & :is(#plan-primary,#plan-full-song):checked { background:var(--ink); color:var(--paper); }
+  & :is(#plan-primary,#plan-full-song):checked::before { transform:translateX(18px); }
   & .length-options { min-width:0; margin:var(--space) 0 0; border:0; padding:0; }
   & .length-options legend { padding:0; }
   & .length-options label {
@@ -354,7 +354,7 @@
 }
 @media (forced-colors:active) {
   .player-checkout .processing label:has(:checked) { outline:2px solid Highlight; }
-  .player-checkout #plan-primary { appearance:auto; }
-  .player-checkout #plan-primary::before { display:none; }
+  .player-checkout :is(#plan-primary,#plan-full-song) { appearance:auto; }
+  .player-checkout :is(#plan-primary,#plan-full-song)::before { display:none; }
   .player-checkout .length-options label:has(:checked) { border-color:Highlight; }
 }

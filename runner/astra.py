@@ -55,13 +55,15 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def inputs(video, start, seconds, tuning, table, disputed, draft, previous):
+def inputs(video, start, seconds, tuning, table, disputed, draft, previous, audio_source=None):
     # Sample the entire view. The fretting hand can appear on either side, or leave the frame.
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", str(start), "-i", str(video)]
         audio = root / "audio.wav"
-        subprocess.run([*command, "-t", str(seconds), "-vn", "-ac", "1", "-ar", "24000", str(audio)],
+        # A full song sends the separated guitar stem, which shares the video's clock.
+        sound = command if audio_source is None else [*command[:-1], str(audio_source)]
+        subprocess.run([*sound, "-t", str(seconds), "-vn", "-ac", "1", "-ar", "24000", str(audio)],
                        check=True)
         # The second view uses a denser source grid to revisit contested onsets.
         fps = 8 if draft is not None else 2
@@ -78,7 +80,10 @@ def inputs(video, start, seconds, tuning, table, disputed, draft, previous):
                            key=lambda j: min((abs((j+.5)/fps-t) for t in disputed), default=abs(j-i-1)))
                        for i in range(0, len(frames), 4)]
         times = ", ".join(f"{(i+.5)/fps:.3f}" for i in indices)
-        prompt = f"""Transcribe a solo guitar performance. Review every voice across this entire {seconds:.3f} second window.
+        subject = ("Transcribe a solo guitar performance." if audio_source is None else
+                   "Transcribe the guitar part of a full band recording. The audio is the guitar stem separated from the mix. "
+                   "It can contain bleed from vocals, bass, keys or other guitars. Transcribe only notes a guitar plays.")
+        prompt = f"""{subject} Review every voice across this entire {seconds:.3f} second window.
 Open strings from string 1 (highest) downward, sounding MIDI: {tuning}. No capo. Frets 0-22.
 Use the recording and actual hands in chronological frames near these seconds: {times}.
 The two detectors below are fallible evidence. GAPS and raw Basic Pitch (BP) are paired by pitch within 80 ms.
@@ -146,9 +151,9 @@ def has_attacks(gaps, basic, start, stop):
     return any(start <= n["start"] < stop for n in candidates)
 
 
-def transcribe_pass(ledger, video, start, stop, duration, tuning, gaps, basic, draft=None, previous=None):
+def transcribe_pass(ledger, video, start, stop, duration, tuning, gaps, basic, draft=None, previous=None, audio=None):
     table, disputed = evidence(gaps, basic, start, stop)
-    content = inputs(video, start, stop-start, tuning, table, disputed, draft, previous)
+    content = inputs(video, start, stop-start, tuning, table, disputed, draft, previous, audio)
     payload = {"model":MODEL, "input":[{"role":"user","content":content}],
                "reasoning":{"effort":"high"}, "stream":False}
     response = ledger.post(requests.post, "astra-recheck" if draft is not None else "astra-full", ENDPOINT,
@@ -171,7 +176,7 @@ def windows(seconds):
         yield start, min(start+WINDOW, seconds)
 
 
-def run(job, ledger, video, seconds, tuning, gaps, basic, checkpoint):
+def run(job, ledger, video, seconds, tuning, gaps, basic, checkpoint, audio=None):
     """A confirmation pays only for missing passes. Save each usable answer before the next call."""
     folder = job / "work/astra"
     folder.mkdir(exist_ok=True)
@@ -182,7 +187,7 @@ def run(job, ledger, video, seconds, tuning, gaps, basic, checkpoint):
             path = folder / f"{i}-{j}.json"
             if not path.is_file():
                 checkpoint(2*i+j)
-                result = transcribe_pass(ledger, video, start, stop, seconds, tuning, gaps, basic, draft, previous)
+                result = transcribe_pass(ledger, video, start, stop, seconds, tuning, gaps, basic, draft, previous, audio)
                 save_json(path, result)
             else:
                 result = json.loads(path.read_text())
