@@ -1,3 +1,4 @@
+import { isShare } from './shared.js';
 import { previewConfig } from './strip-config.js';
 
 export const defaultSong = 'qyOFmR5Om-4';
@@ -52,7 +53,9 @@ export function songForId(songs, id) {
 export function songURL(current, id) {
   const url = new URL(current);
   url.pathname = '/';
-  url.searchParams.set('song', id);
+  url.searchParams.delete('song');
+  url.searchParams.delete('share');
+  url.searchParams.set(isShare(id) ? 'share' : 'song', id);
   url.searchParams.delete('t');
   url.searchParams.delete('glow');
   url.searchParams.delete('view');
@@ -72,6 +75,7 @@ export function openingTime(song, events, params, legacyDemo = false) {
 
 export async function loadPerformance(song, signal) {
   const config = previewConfig(song);
+  if (song.share) config.root = song.data + '/';
   const [score, levels] = await Promise.all([
     fetch(song.data + '/score.json', { signal }).then(response => {
       if (!response.ok) throw new Error('Missing tab');

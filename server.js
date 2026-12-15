@@ -1,5 +1,5 @@
 import { entryDirectory, nocturneRedirect } from './worker/nocturne-route.js';
-import {renderSharePage} from './public/share.js';
+import {previewStudy, renderSharePage} from './public/share.js';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { generation, generationRoute, videoDuration } from './worker/generation.js';
@@ -10,9 +10,9 @@ import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import serveStatic from 'serve-static';
 import { reviewEvent, reviewId, ReviewError } from './worker/review.js';
+import { OPENROUTER_APP_HEADERS, OPENROUTER_APP_TITLE, OPENROUTER_ORIGIN } from './worker/openrouter.js';
 
 const publicDir = fileURLToPath(new URL('./public/', import.meta.url));
-const openrouter = 'https://openrouter.ai';
 const minute = 60_000;
 const token = () => randomBytes(32).toString('base64url');
 
@@ -107,16 +107,21 @@ export function createTabServer({
     if (!req.url.startsWith('/') || req.url.startsWith('//')) return json(res, 400, {error:'bad_path'});
     const url = new URL(req.url, origin);
     const {pathname} = url;
+    if (pathname.startsWith('/studies/') || url.searchParams.has('share')) {
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('X-Robots-Tag', 'noindex');
+    }
     const destination = nocturneRedirect(url, req.method);
     if (destination) return redirect(res, destination);
     const directory = entryDirectory(url, req.method);
     if (directory) {
-      const [html, catalogText] = await Promise.all([
+      const [html, catalogText, study] = await Promise.all([
         readFile(resolve(publicDir, '.' + directory, 'index.html'), 'utf8'),
         readFile(resolve(publicDir, 'data/songs.json'), 'utf8'),
+        previewStudy(url, readAsset),
       ]);
       res.writeHead(200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
-      return res.end(req.method === 'HEAD' ? undefined : renderSharePage(html, url, JSON.parse(catalogText)));
+      return res.end(req.method === 'HEAD' ? undefined : renderSharePage(html, url, JSON.parse(catalogText), study));
     }
     if (!/^\/(auth|api)\//.test(pathname)) {
       return files(req, res, error => {
@@ -239,13 +244,14 @@ export function createTabServer({
       const verifier = token();
       sessions.set(pendingId, {origin, state, verifier, returnTo, jobs:session?.jobs, until:now() + 10 * minute});
       setCookie(res, cookieName, pendingId, secure);
-      const authorize = new URL('/auth', openrouter);
+      const authorize = new URL('/auth', OPENROUTER_ORIGIN);
       authorize.search = new URLSearchParams({
         callback_url: origin + '/auth/callback',
         code_challenge: createHash('sha256').update(verifier).digest('base64url'),
         code_challenge_method: 'S256',
-        state, key_label: 'YT Guitar Tabs', limit: requested ?? keyLimit, expiration: expiration ?? keyExpiration,
+        state, key_label: OPENROUTER_APP_TITLE, limit: requested ?? keyLimit, expiration: expiration ?? keyExpiration,
       });
+      res.setHeader('Referrer-Policy', 'strict-origin');
       return redirect(res, authorize.href);
     }
 
@@ -263,8 +269,8 @@ export function createTabServer({
       if (!code) return returnToPlayer(res, origin, session.returnTo, 'denied');
 
       try {
-        const response = await fetchImpl(openrouter + '/api/v1/auth/keys', {
-          method:'POST', headers:{'Content-Type':'application/json'},
+        const response = await fetchImpl(OPENROUTER_ORIGIN + '/api/v1/auth/keys', {
+          method:'POST', headers:{...OPENROUTER_APP_HEADERS, 'Content-Type':'application/json'},
           body:JSON.stringify({code, code_verifier:verifier, code_challenge_method:'S256'}),
           redirect:'error', signal:AbortSignal.timeout(20_000),
         });
@@ -285,8 +291,8 @@ export function createTabServer({
     if (pathname === '/api/connection') {
       if (!session?.key) return json(res, 200, {connected:false});
       try {
-        const response = await fetchImpl(openrouter + '/api/v1/key', {
-          headers:{Authorization:'Bearer ' + session.key}, redirect:'error', signal:AbortSignal.timeout(12_000),
+        const response = await fetchImpl(OPENROUTER_ORIGIN + '/api/v1/key', {
+          headers:{...OPENROUTER_APP_HEADERS, Authorization:'Bearer ' + session.key}, redirect:'error', signal:AbortSignal.timeout(12_000),
         });
         if (response.status === 401 || response.status === 403) {
           sessions.delete(id);

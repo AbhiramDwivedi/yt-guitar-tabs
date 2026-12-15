@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { availableStudies, songList } from '../public/nocturne/library.js';
 import { readFile, readdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -12,7 +13,7 @@ const cookieOf = resp => resp.headers.get('set-cookie').split(';')[0];
 test('worker binds OAuth and paid votes to individual durable browser sessions', async t => {
   const labels = {A:'string 4 fret 9', B:'string 2 fret 0', unclear:'Unclear from the video'};
   const assets = new Map([
-    ['/data/songs.json', [{id:songId, data:'/data'}]],
+    ['/data/songs.json', [{id:songId, data:'/data', title:'Practice', artist:'Example'}]],
     ['/data/score.json', {events:[{id:0, time:1.5, notes:[{pitch:59}]}]}],
     ['/data/decisions.json', {results:[{id:0, candidates:labels}]}],
     ['/review-frames/' + songId + '/index.json', {0:[16,19,20]}],
@@ -24,7 +25,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   let withheld = false;
   let revoked = false;
   const worker = new Miniflare(convertV4MiniflareOptions({
-    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','review.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
+    modules:await Promise.all(['index.js','nocturne-route.js','../public/share.js','../public/nocturne/shared.js','review.js','openrouter.js','media.js','generation.js','library.js','runner.js','runner-release.generated.js','launch-runner.py','verify-runner-job.py','../runner/draft.py'].map(async file => ({type:file.endsWith('.py') ? 'Text' : 'ESModule', path:'worker/' + file, contents:await readFile('worker/' + file, 'utf8')}))),
     modulesRoot:'.', compatibilityDate:'2026-12-09',
     bindings:{SESSION_ENCRYPTION_KEY:randomBytes(32).toString('base64'),RUNNER_ORIGIN:'https://runner.example',RUNNER_SECRET:'fixture-runner'},
     d1Databases:['LIBRARY'], r2Buckets:['ARTIFACTS'],
@@ -32,7 +33,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
     serviceBindings:{ASSETS:async req => {
       const path = new URL(req.url).pathname;
       if (path === '/') return new Response('<title>Checkout</title><script src="/app.js"></script>');
-      if (path === '/nocturne/') return new Response('Nocturne');
+      if (path === '/nocturne/') return new Response('<title>Nocturne</title><script src="/nocturne/player.js"></script>');
       if (assets.has(path)) return json(assets.get(path));
       if (path.endsWith('.jpg')) return new Response(new Uint8Array([255,216,255,217]));
       return new Response(null, {status:404});
@@ -62,6 +63,8 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
         return new Response(new Uint8Array([8,7]), {status:206,headers:{'content-range':'bytes 0-1/25'}});
       }
       assert.equal(url.origin, 'https://openrouter.ai');
+      assert.equal(req.headers.get('HTTP-Referer'), 'https://youtubetoguitartabs.com');
+      assert.equal(req.headers.get('X-OpenRouter-Title'), 'YouTube to Guitar Tabs');
       if (url.pathname === '/api/v1/auth/keys') {
         const grant = await req.json();
         const challenge = createHash('sha256').update(grant.code_verifier).digest('base64url');
@@ -97,7 +100,7 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
       for (const path of ['/', '/index.html', '/?view=classic', '/?song=practice001&t=2', '/?library=1']) {
         const response = await request(path);
         assert.equal(response.status, 200, path);
-        assert.equal(await response.text(), 'Nocturne', path);
+        assert.ok((await response.text()).includes('src="/nocturne/player.js"'), path);
       }
     }
     delete song.syntheticDemo;
@@ -113,8 +116,56 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
       assert.equal(response.status, 303);
       assert.equal(response.headers.get('location'), '/nocturne/?glow=echo');
     }
-    assert.equal(await (await request('/nocturne/?glow=echo')).text(), 'Nocturne');
+    assert.equal(await (await request('/nocturne/?glow=echo')).text(), await (await request('/')).text());
     assert.equal((await request('/Nocturne/missing')).status, 404);
+  });
+  await t.test('hosted player serves matching social cards for songs and study links', async () => {
+    const catalog = assets.get('/data/songs.json');
+    catalog[0].nocturneStudies = true;
+    const songs = songList(catalog);
+    for (const song of [...songs, ...availableStudies(songs)]) {
+      const canonical = origin + '/?song=' + song.id;
+      const image = origin + '/share/' + (song.id === songId ? songId : 'ej95s3triFs') + '.jpg?v=3';
+      for (const path of ['/', '/nocturne/']) {
+        const page = await request(path + '?song=' + song.id + '&t=12&glow=echo');
+        assert.equal(page.status, 200);
+        const html = await page.text();
+        for (const [key, value] of Object.entries({
+          'og:title':song.title, 'og:url':canonical, 'og:image':image, 'og:image:type':'image/jpeg',
+          'og:image:width':'1200', 'og:image:height':'630', 'twitter:title':song.title, 'twitter:image':image,
+        })) assert.ok(html.includes('="' + key + '" content="' + value + '">'), key);
+        assert.ok(html.includes('<link rel="canonical" href="' + canonical + '">'));
+        assert.ok(html.includes('name="twitter:image:alt" content="' + song.artist));
+      }
+    }
+    for (const query of ['song=ej95s3triFs-123', 'song=ej95s3triFs&job=secret', 'song=ej95s3triFs&song=ej95s3triFs-full']) {
+      const html = await (await request('/nocturne/?' + query)).text();
+      assert.ok(html.includes('property="og:image" content="' + origin + '/share/home.jpg?v=3"'));
+    }
+    delete catalog[0].nocturneStudies;
+  });
+  await t.test('published unlisted cards identify the performance across both player URLs', async () => {
+    const share = 'abc01234'.repeat(4);
+    const root = '/studies/' + share;
+    const canonical = origin + '/?share=' + share;
+    const image = origin + root + '/share.jpg';
+    assets.set(root + '/song.json', {
+      title:'Prelude', artist:'Example', videoId:songId, durationSeconds:42, shareCard:true,
+    });
+    for (const path of ['/', '/nocturne/']) {
+      const page = await request(path + '?share=' + share + '&t=8&glow=echo');
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(page.headers.get('x-robots-tag'), 'noindex');
+      const html = await page.text();
+      assert.ok(html.includes('<link rel="canonical" href="' + canonical + '">'));
+      for (const [key, value] of Object.entries({
+        'og:title':'Prelude', 'og:url':canonical, 'og:image':image, 'og:image:type':'image/jpeg',
+        'og:image:width':'1200', 'og:image:height':'630', 'twitter:title':'Prelude', 'twitter:image':image,
+      })) assert.ok(html.includes('="' + key + '" content="' + value + '">'), key);
+      assert.doesNotMatch(html, /share\/home|glow=echo/);
+    }
+    assets.delete(root + '/song.json');
   });
   const duration = await request('/api/video-duration?id=' + songId);
   assert.equal(duration.status, 200);
@@ -125,8 +176,10 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   assert.equal(start.status, 303, await start.clone().text());
   assert.match(start.headers.get('set-cookie'), /HttpOnly; SameSite=Lax; Secure/);
   const consent = new URL(start.headers.get('location'));
+  assert.equal(start.headers.get('referrer-policy'), 'strict-origin');
   assert.equal(consent.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(consent.searchParams.get('callback_url'), origin + '/auth/callback');
+  assert.equal(consent.searchParams.get('key_label'), 'YouTube to Guitar Tabs');
   assert.equal(consent.searchParams.get('limit'), '0.25');
   assert.equal(consent.searchParams.get('expiration'), '1-hour');
   const pending = cookieOf(start);
@@ -253,6 +306,41 @@ test('worker binds OAuth and paid votes to individual durable browser sessions',
   assert.equal((await request(jobPath+'/tab.gp5',other)).status,404);
   revoked = true;
   assert.equal((await (await request('/api/connection',recovered)).json()).connected,false);
+  await t.test('saved studies belong to a library account, independent of its spending grant', async () => {
+    const share = '0123456789abcdef'.repeat(2);
+    const path = '/studies/' + share + '/song.json';
+    const read = async cookie => (await request('/api/saved',cookie)).json();
+    const save = (cookie,input,source=origin) => request('/api/saved',cookie,{
+      method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(input),
+    });
+    const add = {share,saved:true};
+    for (const cookie of [null,alice]) {
+      assert.deepEqual(await read(cookie),{signedIn:false,shares:[]});
+      assert.equal((await save(cookie,add)).status,401);
+    }
+    assert.equal((await save(member,add,'https://elsewhere.example')).status,403);
+    for (const input of [{share:newId,saved:true},{share:share.toUpperCase(),saved:true},{...add,saved:1},{...add,owner:'other'}]) {
+      assert.equal((await save(member,input)).status,400);
+    }
+    assert.equal((await save(member,add)).status,404);
+    assets.set(path,{title:'Published study'});
+    for (const url of ['/?share=' + share,path,'/studies/' + share + '/performance.mp4']) {
+      const response = await request(url);
+      assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+      assert.equal(response.headers.get('x-robots-tag'),'noindex');
+    }
+    for (const cookie of [recovered,member]) {
+      const response = await save(cookie,add);
+      assert.equal(response.headers.get('cache-control'),'private, no-store');
+      assert.deepEqual(await response.json(),{signedIn:true,shares:[share]});
+    }
+    assert.deepEqual(await read(other),{signedIn:true,shares:[]});
+    assets.delete(path);
+    await save(other,{share,saved:false});
+    assert.deepEqual(await read(recovered),{signedIn:true,shares:[share]});
+    await save(recovered,{share,saved:false});
+    assert.deepEqual(await read(member),{signedIn:true,shares:[]});
+  });
   assert.equal((await request(jobPath,recovered)).status,200);
   assert.equal((await create(recovered,{...input,requestId:crypto.randomUUID()})).status,401);
   const audioOnly = {...input, requestId:crypto.randomUUID(), primaryReviewEnabled:false, secondaryBudgetUsd:0};

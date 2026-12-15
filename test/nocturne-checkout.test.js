@@ -68,3 +68,14 @@ test('Nocturne places checkout last in keyboard order and draws its plus without
   assert.match(icon, /place-self:\s*center/);
   assert.doesNotMatch(icon, /border/);
 });
+
+test('both libraries distinguish audio drafts, partial passes and completed reviews', async t => {
+  const base = {status:'ready', mode:'preview', reviewEngine:'astra', retryable:true};
+  const jobs = [0, 1, 2, null].map((reviewed, id) => ({...base, id, reviewCoverage:{reviewed, total:2}}));
+  jobs.push({...base, id:4, primaryReviewEnabled:false});
+  t.mock.method(globalThis, 'fetch', async () => Response.json({scope:'account', jobs}));
+  assert.deepEqual((await libraryEntries()).slice(1).map(row => row.detail), [
+    '15-second preview · Audio draft', '15-second preview · 1 of 2 Astra passes',
+    '15-second preview · Astra reviewed', '15-second preview · Review paused', '15-second preview · Audio only',
+  ]);
+});

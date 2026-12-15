@@ -54,3 +54,29 @@ export function generationRequestSignal(signal, timeoutMs = 15000) {
   const deadline = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
+
+// Archived reviews preserve the runner's fixed, user-facing notices.
+export function astraPaymentIssue(notice) {
+  if (typeof notice !== 'string') return null;
+  const message = notice.trim();
+  if (message.startsWith('OpenRouter reported a spending limit')) return 'key_limit';
+  if (message.startsWith('OpenRouter reported insufficient account credit')) return 'account_balance';
+  if (/^OpenRouter (declined .+\(HTTP 402\)|declined the estimated cost|reported insufficient credit)/.test(message)) {
+    return 'unknown';
+  }
+  return null;
+}
+
+export function astraNotice(notice, reviewed) {
+  const message = typeof notice === 'string' ? notice.trim() : '';
+  const issue = astraPaymentIssue(message);
+  if (issue) {
+    const saved = reviewed === 0 ? 'Your audio draft is ready.' : 'Your tab is saved.';
+    const check = issue === 'key_limit' ? 'Check the spending limit for this key before resuming.'
+      : issue === 'account_balance' ? 'Check your OpenRouter balance before resuming.'
+      : 'Check your OpenRouter balance and the spending limit for this key before resuming.';
+    return saved + ' ' + message + ' ' + check;
+  }
+  return message || (reviewed > 0 ? 'Astra’s corrections are applied to the tab and downloads.'
+    : 'Astra review has not completed a pass yet.');
+}

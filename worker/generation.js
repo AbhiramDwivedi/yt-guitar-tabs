@@ -19,6 +19,12 @@ export async function videoDuration(url, {runnerOrigin, runnerSecret, fetchImpl 
       headers:{Authorization:'Bearer ' + runnerSecret}, redirect:'manual', signal:AbortSignal.timeout(15000),
     });
     if (!response.ok) {
+      if (response.status === 422) {
+        const problem = await response.json().catch(() => null);
+        return problem?.error === 'source_unavailable'
+          ? reply({error:'source_unavailable'}, 422)
+          : unavailable();
+      }
       await response.body?.cancel();
       return response.status === 429 ? reply({error:'runner_busy'}, 429) : unavailable();
     }
@@ -130,6 +136,7 @@ export async function generation(request, {route, get, reserve, openKey, runnerO
     artist:data.artist,reviewCoverage:data.reviewCoverage,retryable:data.retryable === true};
   const restarted = creating && record.status === 'failed' && record.retryable &&
     ['queued','processing','ready'].includes(summary.status);
-  if (observe) await observe(record, summary, submitToRunner && (resumeReviews || restarted));
+  // The library may retain private diagnostics. Keep the browser response unchanged.
+  if (observe) await observe(record, {...summary, diagnostics:data.diagnostics}, submitToRunner && (resumeReviews || restarted));
   return reply(summary, creating ? 202 : 200);
 }

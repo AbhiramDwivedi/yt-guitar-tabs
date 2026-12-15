@@ -58,7 +58,7 @@ const artists = {
 
 export function songDetails(song) {
   // The full transcription and the two studies share a recording, not a score.
-  const id = song.id.replace(/-(full|195)$/, '');
+  const id = song.videoId ?? song.id.replace(/-(full|195)$/, '');
   const start = song.sourceStart ? '&t=' + song.sourceStart + 's' : '';
   const data = artists[id] ?? {};
   const profiles = {};
@@ -71,7 +71,7 @@ export function songDetails(song) {
     artist: song.artist.replace(' (Bee Gees)', ''),
     profiles, more: data.more ?? {}, tab: data.tab,
     video: song.syntheticDemo ? null : 'https://www.youtube.com/watch?v=' + id + start,
-    downloads: song.data.startsWith('/nocturne/') ? song.data : '/songs/' + id,
+    downloads: song.share || song.data.startsWith('/nocturne/') ? song.data : '/songs/' + id,
   };
 }
 
@@ -103,15 +103,25 @@ function artistLink(service, url, artist) {
 }
 
 export function mountDetails(film) {
+  const movie = document.querySelector('#movie');
+  const replay = document.querySelector('#replay');
+  const playbackLabel = movie.getAttribute('aria-label');
   const trigger = document.querySelector('#show-details');
   const dialog = document.querySelector('#details');
   const links = dialog.querySelector('#artist-links');
   const support = dialog.querySelector('#artist-tab');
+  // The movie is already a keyboard and touch button. Keep a single target
+  // and let native play() restart the finished video.
+  function setReplay(show) {
+    replay.hidden = !show;
+    movie.setAttribute('aria-label', show ? 'Replay song' : playbackLabel);
+  }
   function sync() {
     trigger.hidden = !film.paused || film.seeking || film.readyState < 2 || !!film.error;
+    setReplay(film.ended && film.paused && !film.seeking && !film.error);
     if (!film.paused && dialog.open) dialog.close();
   }
-  for (const event of ['loadeddata', 'canplay', 'play', 'pause', 'seeking', 'seeked', 'emptied', 'error']) {
+  for (const event of ['loadeddata', 'canplay', 'play', 'pause', 'ended', 'seeking', 'seeked', 'emptied', 'error']) {
     film.addEventListener(event, sync);
   }
   mountSheet(trigger, dialog);
@@ -119,6 +129,7 @@ export function mountDetails(film) {
   return song => {
     if (dialog.open) dialog.close();
     trigger.hidden = true;
+    setReplay(false);
     const info = songDetails(song);
     dialog.querySelector('#details-song').textContent = song.title;
     dialog.querySelector('#details-artist').textContent = info.artist;
@@ -140,7 +151,7 @@ export function mountDetails(film) {
     else support.removeAttribute('href');
     const label = song.preview ? song.title + ' (' + song.sourceStart + 's excerpt)' : song.title;
     dialog.querySelector('#score-downloads').setAttribute('aria-label', song.preview
-      ? 'Download generated tabs for this 30-second excerpt' : 'Download generated tabs');
+      ? 'Download generated tabs for this ' + Math.round(song.durationSeconds) + '-second excerpt' : 'Download generated tabs');
     for (const link of dialog.querySelectorAll('[data-file]')) {
       link.setAttribute('aria-label', 'Download ' + link.textContent + (song.preview ? ' excerpt' : ''));
       link.href = info.downloads + '/' + link.dataset.file;

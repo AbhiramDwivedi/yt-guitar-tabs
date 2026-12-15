@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 import requests
+from openrouter_attribution import openrouter_headers
 from review import save_json
 from fingerings import limit_sustains
 
@@ -143,13 +144,20 @@ def parse(text, start, stop, duration, tuning):
     return notes
 
 
+def has_attacks(gaps, basic, start, stop):
+    # For a Basic Pitch fallback, an empty first pass cannot count as a
+    # completed review of the draft. Weak evidence alone is not a draft.
+    candidates = gaps or (n for n in basic if n["kept"])
+    return any(start <= n["start"] < stop for n in candidates)
+
+
 def transcribe_pass(ledger, video, start, stop, duration, tuning, gaps, basic, draft=None, previous=None, audio=None):
     table, disputed = evidence(gaps, basic, start, stop)
     content = inputs(video, start, stop-start, tuning, table, disputed, draft, previous, audio)
     payload = {"model":MODEL, "input":[{"role":"user","content":content}],
                "reasoning":{"effort":"high"}, "stream":False}
     response = ledger.post(requests.post, "astra-recheck" if draft is not None else "astra-full", ENDPOINT,
-                           headers={"Authorization":"Bearer "+os.environ["OPENROUTER_API_KEY"]},
+                           headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                            json=payload, allow_redirects=False, timeout=(15, None))
     response.raise_for_status()
     data = response.json()
@@ -158,7 +166,7 @@ def transcribe_pass(ledger, video, start, stop, duration, tuning, gaps, basic, d
     answer = "".join(c["text"] for item in data["output"] if item.get("type") == "message"
                      for c in item["content"] if c.get("type") == "output_text")
     notes = parse(answer, start, stop, duration, tuning)
-    if not notes and (draft or any(start <= n["start"] < stop for n in gaps)):
+    if not notes and (draft or has_attacks(gaps, basic, start, stop)):
         raise InvalidTab("Unexpected empty score")
     return {"request_id":data["id"], "model":MODEL, "start":start, "stop":stop, "notes":notes}
 

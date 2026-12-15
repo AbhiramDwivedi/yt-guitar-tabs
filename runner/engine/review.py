@@ -13,6 +13,7 @@ import time
 
 import requests
 from fingerings import local_cost, placement, shapes
+from openrouter_attribution import openrouter_headers
 
 MODEL = "google/gemini-decision-1"
 ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
@@ -83,7 +84,7 @@ def review_events(events, video, track_id, cache, tuning, capo, frets, workers, 
                    {"type":"video_url", "video_url":{"url":clip}}],
                    "questions":{"position":{"type":"choice","instructions":question,"criteria":dict.fromkeys(descriptions)}}}
         for retry in range(4):
-            response = requests.post(ENDPOINT, headers={"Authorization":"Bearer "+os.environ["OPENROUTER_API_KEY"]},
+            response = requests.post(ENDPOINT, headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                                      json=payload, timeout=(20,180))
             if response.status_code != 429 or retry == 3:
                 response.raise_for_status()

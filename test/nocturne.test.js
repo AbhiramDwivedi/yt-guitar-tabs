@@ -135,6 +135,35 @@ test('resume spreads the initial clock jump over frames and rejoins the recordin
   }
 });
 
+test('a delayed first paint does not spend the whole startup delay scrolling the score', () => {
+  for (const rate of [1, 0.75, 0.5]) {
+    const clock = scoreClock(12, 0, 12);
+    // A busy main thread delivered two callbacks together. The second
+    // refresh timestamp preceded the actual execution of the first.
+    const first = clock(12.0715, 53.5, rate);
+    assert.ok(first > 12 && first - 12 <= rate / 60 + 1e-9);
+    assert.equal(clock(12.0722, 53.3, rate), first);
+    const next = clock(12.0722, 68.9, rate);
+    assert.ok(Math.abs(next - first - 0.0154 * rate) < 1e-9);
+    let previous = next;
+    for (let ms = 85; ms < 1000; ms += 16) {
+      const media = 12 + ms * rate / 1000;
+      const score = clock(media, ms, rate);
+      assert.ok(score > previous && score - previous < 0.019 * rate);
+      if (ms > 850) assert.ok(Math.abs(score - media) < 0.008);
+      previous = score;
+    }
+  }
+});
+
+test('playing before the recording starts never makes the score move, stop and restart', () => {
+  // The paused video and the last visible score frame can differ slightly.
+  const clock = scoreClock(12, 0, 12.008);
+  for (let ms = 16; ms < 200; ms += 16) assert.equal(clock(12.008, ms, 1), 12);
+  const next = clock(12.024, 208, 1);
+  assert.ok(next > 12 && next < 12.019);
+});
+
 test('a stepped media clock keeps scrolling smoothly past the first 400 ms at every playback speed', () => {
   for (const rate of [1, 0.75, 0.5]) {
     const clock = scoreClock(3, 1000);

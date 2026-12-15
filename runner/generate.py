@@ -16,12 +16,13 @@ import threading
 import time
 
 from accounting import Ledger, record_posts, usd
-from media import JobError, SourceUnavailable, prepare, ROOT, duration, still_picture, library_song
+from media import JobError, SourceError, prepare, ROOT, duration, still_picture, library_song
 
 sys.path.insert(0, str(Path(__file__).with_name("engine")))
 import requests
 from export_tab import write_outputs
 from fingerings import map_guitar, limit_sustains
+from openrouter_attribution import openrouter_headers
 import review as skill_review
 from review import MODEL, review_events, save_json
 from transcribe import detect, detector_info
@@ -53,6 +54,13 @@ def progress(job, stage, **fields):
     save_json(job / "progress.json", {"stage": stage, **fields})
 
 
+class DetectionError(JobError):
+    def __init__(self, message, reason, detector):
+        super().__init__(message)
+        self.reason = reason
+        self.detector = detector
+
+
 def job_record(job):
     """The saved request, or an empty one (a solo job) where none was saved."""
     path = job / "job.json"
@@ -71,7 +79,7 @@ def detector_audio(job, record):
     try:
         return isolate_guitar(video, job / "work")
     except NoGuitar as exc:
-        raise JobError(str(exc)) from None
+        raise DetectionError(str(exc), "no_notes", None) from None
 
 
 def prepare_job(job, request, ledger):
@@ -98,8 +106,24 @@ def prepare_job(job, request, ledger):
         if request.get("reviewEngine") == "astra":
             save_json(work / "gaps.json", notes)
         events, dropped = map_guitar(notes, tuning, 22)
+        detection = detector_info()
+        # Distorted guitar can produce no GAPS onsets. Keep the raw detectors
+        # separate for review and map only filtered Basic Pitch attacks here.
+        if not events and (request.get("reviewEngine") == "astra" or request.get("primaryReviewEnabled") is False):
+            progress(job, "Detecting guitar notes with Basic Pitch", title=source["title"], artist=source["artist"])
+            try:
+                candidates = detect_raw(audio, tuning, 22, work)
+            except Exception as exc:
+                raise DetectionError("The second note detector was unavailable. Video review did not start.",
+                                     "basic_pitch_unavailable", "Basic Pitch") from exc
+            fallback = [dict(n, velocity=max(1, min(127, round(n["strength"] * 127))))
+                        for n in candidates if n["kept"]]
+            events, dropped = map_guitar(fallback, tuning, 22)
+            detection = {"detector": "Basic Pitch", "basicPitchVersion": "0.4.0",
+                         "onnxRuntimeVersion": "1.32.0", "fallbackFrom": "GAPS"}
         if not events:
-            raise JobError("No playable guitar attacks were detected in the selected passage.")
+            raise DetectionError("We couldn't isolate guitar notes in this passage. Video review did not start. "
+                                 "Try a different timestamp or a clearer recording.", "no_notes", detection["detector"])
         limit_sustains(events)
     # The exact media in the player supplies the detector clock and the review frames.
     with ledger.stage("export"):
@@ -109,7 +133,7 @@ def prepare_job(job, request, ledger):
                                                             "from the start of this passage"))
         settings = {"id": request["videoId"], "tuning_low_to_high": names, "capo": 0, "physical_frets": 22}
         save_json(work / "notes.json", {"source":source["source"], "sourceStartSeconds":request["startSeconds"],
-                                        "settings":settings, "detection":detector_info(),
+                                        "settings":settings, "detection":detection,
                                         **({"separation":separation} if separation else {}), "events":events, "omitted_unplayable_detections":dropped})
     return source, events
 
@@ -121,7 +145,7 @@ def generation_cost(request_id):
         for attempt in range(3):
             try:
                 response = requests.get("https://openrouter.ai/api/v1/generation",
-                                        headers={"Authorization":"Bearer " + os.environ["OPENROUTER_API_KEY"]},
+                                        headers=openrouter_headers(os.environ["OPENROUTER_API_KEY"]),
                                         params={"id":request_id}, timeout=(5, 10), allow_redirects=False)
                 if response.ok:
                     data = response.json()["data"]
@@ -150,6 +174,13 @@ def saved_reviews(work, events):
     return rows
 
 
+OPENROUTER_LIMITS = {
+    "openrouter_key_limit": "key_limit",
+    "openrouter_credits": "account_balance",
+    "openrouter_in_flight_budget": "in_flight_budget",
+}
+
+
 def diagnostic(exc):
     # Publish only known enums and explicit numeric estimates. Provider text can contain credentials.
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
@@ -163,15 +194,15 @@ def diagnostic(exc):
                 text = str(error.get("message", ""))[:2000].lower()
                 metadata = error.get("metadata") or {}
                 source = metadata.get("limit_source") if isinstance(metadata,dict) else None
-                if source in ("openrouter_key_limit","openrouter_credits","openrouter_in_flight_budget"):
+                if isinstance(source, str) and source in OPENROUTER_LIMITS:
                     details["limitSource"] = source
                 match = re.search(r"estimated (?:request )?cost(?: of| is|:)?\s*\$([0-9]{1,8}(?:\.[0-9]{1,12})?)",text)
                 if match:
                     details["estimatedRequestUsd"] = float(match.group(1))
             except (ValueError, TypeError, KeyError, AttributeError):
                 text = ""
-            if status == 403 and details.get("limitSource") == "openrouter_key_limit":
-                kind = "key_limit"
+            if "limitSource" in details:
+                kind = OPENROUTER_LIMITS[details["limitSource"]]
             elif any(s in text for s in ("estimated cost", "estimated request", "requires more credits",
                                        "can only afford", "more credits or fewer", "requested up to")):
                 kind = "request_estimate"
@@ -185,6 +216,60 @@ def diagnostic(exc):
     if isinstance(exc, (second_opinion.RepeatedInvalidOpinions, astra.InvalidTab)):
         return {"kind":"invalid_model_output"}
     return {"kind":"provider_connection" if isinstance(exc, requests.RequestException) else "review_interrupted"}
+
+
+REVIEW_REASONS = {
+    "reviews_disabled", "still_picture", "runner_restart", "basic_pitch_unavailable", "guitar_separation_unavailable",
+    "invalid_astra_tab", "invalid_model_output", "provider_http", "provider_connection",
+    "review_interrupted", "payment_required", "key_limit", "account_balance", "in_flight_budget", "request_estimate",
+    "insufficient_credit_unspecified", "missing_price", "unmatched_charges", "allowance",
+}
+
+
+def result_diagnostics(phase, reason, detector, accounting):
+    """Only expose fixed codes and cumulative ledger facts. Missing counts are unknown."""
+    details = {"phase":phase, "reason":reason}
+    if detector in ("GAPS", "Basic Pitch"):
+        details["detector"] = detector
+    try:
+        provider = accounting["providerAccounting"]
+        receipts = sum(row["receipts"] for row in accounting["providerBreakdown"])
+        if provider["attempts"] is not None:
+            # A request can fail before returning a receipt. Never infer a charge from an attempt.
+            details["attempts"] = provider["attempts"]
+            details["unpriced"] = (receipts - accounting["reportedRequests"]
+                                   + provider["unreceiptedAttempts"] - provider["unreceiptedReportedRequests"])
+        if receipts or provider["attempts"] is not None:
+            details["receipts"] = receipts
+        known = accounting["knownSubtotalUsd"]
+        if known is not None and math.isfinite(known):
+            details["knownUsd"] = known
+    except Exception:
+        # A damaged or older ledger must not prevent publishing a usable result.
+        pass
+    return details
+
+
+def failure_diagnostics(job, exc):
+    phase, reason, detector, accounting = "unknown", "generation_failed", None, None
+    if isinstance(exc, SourceError):
+        phase, reason = "media", exc.reason
+    elif isinstance(exc, DetectionError):
+        phase, reason, detector = "detection", exc.reason, exc.detector
+    try:
+        # Do not create a fresh zero-cost ledger when startup itself failed.
+        if (job / "accounting.sqlite3").is_file():
+            ledger = Ledger(job)
+            if phase == "unknown":
+                with ledger.db() as db:
+                    last = db.execute("SELECT stage FROM stages ORDER BY rowid DESC LIMIT 1").fetchone()
+                if last:
+                    phase = {"mediaPreparation":"media", "noteDetection":"detection", "export":"export",
+                             "visualReview":"review", "disputeReview":"review"}.get(last[0], "unknown")
+            accounting = ledger.summary()
+    except Exception:
+        pass
+    return result_diagnostics(phase, reason, detector, accounting)
 
 
 def notice_for(reason):
@@ -211,6 +296,8 @@ def notice_for(reason):
         return "OpenRouter reported insufficient credit for the review request."
     if kind == "account_balance":
         return "OpenRouter reported insufficient account credit for the review."
+    if kind == "in_flight_budget":
+        return "OpenRouter’s spending limit for requests in progress was reached. Wait for other requests to finish before resuming."
     return {401:"OpenRouter rejected the connected key. Reconnect to resume reviews.",
             402:"OpenRouter declined the fingering review request (HTTP 402).",
             429:"OpenRouter rate-limited the fingering review."}.get(reason.get("httpStatus"),
@@ -472,6 +559,15 @@ def publish(job, source, events, results, reason=None, ledger=None, disputes=Non
               "reviewCoverage":coverage, "retryable":(not complete and not static and not audio_only) or bool(disputes and disputes["unavailable"] and not paused)}
     if (dispute_reason or {}).get("kind") == "missing_price":
         result["needsReceiptReconciliation"] = True
+    stop = (secondary or {}).get("stopReason") or (not complete and (reason or {}).get("kind"))
+    if not stop and not complete:
+        stop = "review_interrupted"
+    if stop and (not isinstance(stop, str) or stop not in REVIEW_REASONS):
+        stop = "review_interrupted"
+    phase = "complete" if not stop or audio_only or static else "review"
+    if stop == "basic_pitch_unavailable":
+        phase = "detection"
+    result["diagnostics"] = result_diagnostics(phase, stop or "ok", detection.get("detector"), accounting)
     return result
 
 
@@ -736,9 +832,11 @@ def main():
     try:
         result = generate(job, key)
     except JobError as exc:
-        result = {"status":"failed", "error":str(exc), "retryable":isinstance(exc, SourceUnavailable)}
-    except Exception:
-        result = {"status":"failed", "error":"The selected performance could not be transcribed."}
+        result = {"status":"failed", "error":str(exc), "retryable":isinstance(exc, SourceError) and exc.retryable,
+                  "diagnostics":failure_diagnostics(job, exc)}
+    except Exception as exc:
+        result = {"status":"failed", "error":"The selected performance could not be transcribed.",
+                  "diagnostics":failure_diagnostics(job, exc)}
     save_json(job / "result.json", result)
 
 

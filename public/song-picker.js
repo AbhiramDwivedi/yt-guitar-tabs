@@ -107,6 +107,21 @@ export function mountPicker(trigger, list, entries, choose, currentType, onOpen,
   return {setCurrent, close:() => setOpen(false), open:() => setOpen(true), refresh:() => { if (!list.hidden) { populate(); setOpen(true); } }};
 }
 
+function libraryDetail(job) {
+  if (job.status === 'queued') return 'Queued';
+  if (job.status === 'processing') return 'Transcribing…';
+  const length = job.mode === 'full' ? 'Full track' : '15-second preview';
+  if (job.primaryReviewEnabled === false) return length + ' · Audio only';
+  if (job.reviewEngine !== 'astra') return length;
+  const {reviewed, total} = job.reviewCoverage ?? {};
+  if (Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(reviewed) && reviewed >= 0 && reviewed <= total) {
+    if (reviewed === total) return length + ' · Astra reviewed';
+    if (reviewed === 0) return length + ' · Audio draft';
+    return length + ' · ' + reviewed + ' of ' + total + ' Astra passes';
+  }
+  return job.retryable ? length + ' · Review paused' : length;
+}
+
 export async function libraryEntries() {
   const response = await fetch('/api/library', {cache:'no-store'});
   if (!response.ok) throw new Error('Library unavailable');
@@ -115,8 +130,7 @@ export async function libraryEntries() {
   return visible.length ? [
     {title:scope === 'account' ? 'Your tabs' : 'Saved for this session', divider:true},
     ...visible.map(job => ({value:'/?job=' + encodeURIComponent(job.id), title:job.title || 'Your transcription',
-      detail:job.status === 'queued' ? 'Queued' : job.status === 'processing' ? 'Transcribing…'
-        : job.mode === 'full' ? 'Full track' : '15-second preview'}))
+      detail:libraryDetail(job)}))
   ] : [];
 }
 

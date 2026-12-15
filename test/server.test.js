@@ -75,6 +75,70 @@ test('the root serves the player directly and preserves checkout and job pages',
   }
 });
 
+test('unlisted previews read only unambiguous public manifests and escape poster metadata', async t => {
+  const share = 'abc01234'.repeat(4);
+  const calls = [];
+  let manifest = {
+    title:'Prelude "A" & <B>', artist:'A & B', videoId:'practice001', durationSeconds:20,
+    shareCard:'false', poster:'https://invalid.test/', share:'other',
+  };
+  const {request} = await setup(t, {readAsset:async path => {
+    calls.push(path);
+    return manifest ? Response.json(manifest) : new Response(null, {status:404});
+  }});
+  const link = '/?share=' + share;
+  for (const path of [link + '&share=' + share, link + '&job=secret', link + '&add=1',
+    link + '&library=1', link + '&song=practice001', link + 'x', '/?share=../api/library']) {
+    const html = await (await request(path)).text();
+    assert.ok(html.includes('property="og:url" content="' + origin + '/"'));
+    assert.ok(!html.includes(share));
+  }
+  assert.deepEqual(calls, []);
+  const response = await request(link + '&utm_source=fixture');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+  const html = await response.text();
+  assert.deepEqual(calls, ['/studies/' + share + '/song.json']);
+  assert.match(html, /property="og:title" content="Prelude &quot;A&quot; &amp; &lt;B&gt;"/);
+  assert.match(html, /name="twitter:description" content="Follow A &amp; B’s performance/);
+  for (const key of ['og:image', 'twitter:image']) {
+    assert.ok(html.includes('="' + key + '" content="' + origin + '/studies/' + share + '/poster.jpg"'));
+  }
+  assert.ok(html.includes('property="og:url" content="' + origin + link + '"'));
+  assert.doesNotMatch(html, /og:image:(width|height)|invalid.test|utm_source/);
+  for (manifest of [{title:'Incomplete'}, null]) {
+    const page = await request(link);
+    assert.equal(page.status, 200);
+    assert.ok(!(await page.text()).includes(share));
+  }
+});
+
+test('player and checkout install the same standalone app at the public root', async t => {
+  const {request} = await setup(t);
+  for (const path of ['/', '/nocturne/', '/?song=practice001', '/?add=1', '/?job=fixture']) {
+    const page = await (await request(path)).text();
+    assert.match(page, /<link rel="manifest" href="\/manifest\.webmanifest">/);
+    assert.match(page, /rel="apple-touch-icon"[^>]*href="\/apple-touch-icon\.png"/);
+  }
+  const response = await request('/manifest.webmanifest');
+  assert.match(response.headers.get('content-type'), /^application\/manifest\+json/);
+  const manifest = await response.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.ok(manifest.name && manifest.short_name);
+  const sizes = manifest.icons.filter(icon => !icon.purpose || icon.purpose === 'any').map(icon => icon.sizes);
+  assert.ok(sizes.includes('192x192') && sizes.includes('512x512'));
+  assert.ok(manifest.icons.some(icon => icon.purpose === 'maskable'));
+  for (const icon of [...manifest.icons, {src:'/apple-touch-icon.png', sizes:'180x180'}]) {
+    const file = await request(icon.src);
+    assert.equal(file.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await file.arrayBuffer());
+    assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), icon.sizes);
+  }
+});
+
 test('existing Nocturne links preserve the original demo and their query', async t => {
   const {request} = await setup(t);
   const query = '?glow=echo&next=//example.org&name=a%20b';
@@ -87,7 +151,7 @@ test('existing Nocturne links preserve the original demo and their query', async
   assert.equal(share.headers.get('location'), '/nocturne/?glow=echo');
   const page = await request('/nocturne/' + query);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<title>Nocturne/);
+  assert.match(await page.text(), /<title>YouTube to Guitar Tabs/);
   assert.equal((await request('/Nocturne/missing')).status, 404);
   assert.equal((await request('/Nocturne', null, {method:'POST'})).headers.get('location'), null);
 });
@@ -106,6 +170,8 @@ test('a local recheck uses the connected grant, charges once per event, and reus
     fetchImpl:async (url, options) => {
       if (url.endsWith('/auth/keys')) return Response.json({key:'local-review-fixture'});
       assert.equal(options.headers.Authorization, 'Bearer local-review-fixture');
+      assert.equal(options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+      assert.equal(options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
       assert.equal(new URL(url).pathname, '/api/alpha/decisions');
       paidCalls++;
       return Response.json({answers:{fingering:{choice:'A',confidence:.8,probabilities:{A:.8,unclear:.2}}},usage:{cost:.0003}});
@@ -129,9 +195,10 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   const a = await app.start(returnTo);
   const b = await app.start();
   assert.equal(a.response.status, 303);
+  assert.equal(a.response.headers.get('referrer-policy'), 'strict-origin');
   assert.match(a.response.headers.get('set-cookie'), /__Host-tabSession=.+; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
   assert.equal(a.consent.origin + a.consent.pathname, 'https://openrouter.ai/auth');
-  for (const [key,value] of Object.entries({callback_url:origin + callback, code_challenge_method:'S256', key_label:'YT Guitar Tabs', limit:'0.25', expiration:'1-hour'})) {
+  for (const [key,value] of Object.entries({callback_url:origin + callback, code_challenge_method:'S256', key_label:'YouTube to Guitar Tabs', limit:'0.25', expiration:'1-hour'})) {
     assert.equal(a.consent.searchParams.get(key), value);
   }
   assert.notEqual(a.cookie,b.cookie);
@@ -148,6 +215,8 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   assert.ok(!grant.includes('fixture'));
   const [exchange] = app.calls;
   assert.equal(exchange.url,'https://openrouter.ai/api/v1/auth/keys');
+  assert.equal(exchange.options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+  assert.equal(exchange.options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
   const body = JSON.parse(exchange.options.body);
   assert.equal(body.code, 'fixture-code');
   assert.equal(body.code_challenge_method, 'S256');
@@ -158,6 +227,8 @@ test('PKCE grant is origin-bound, session-bound, single-use and server-only', as
   assert.deepEqual(await status.json(), {connected:true, limit:0.25, remaining:0.24, expiresAt:app.expiresAt});
   assert.equal(app.calls.at(-1).url,'https://openrouter.ai/api/v1/key');
   assert.equal(app.calls.at(-1).options.headers.Authorization,'Bearer fixture-secret-key');
+  assert.equal(app.calls.at(-1).options.headers['HTTP-Referer'], 'https://youtubetoguitartabs.com');
+  assert.equal(app.calls.at(-1).options.headers['X-OpenRouter-Title'], 'YouTube to Guitar Tabs');
   assert.deepEqual(await (await app.request('/api/connection', b.cookie)).json(), {connected:false});
   assert.equal((await app.request('/auth/disconnect',grant,{method:'POST',headers:{origin:'https://elsewhere.test'}})).status,403);
   assert.deepEqual(await (await app.request('/auth/disconnect',grant,{method:'POST',headers:{origin}})).json(),{connected:false});
@@ -258,6 +329,7 @@ test('generated media belongs to the session that submitted the YouTube clip', a
 
 test('public duration metadata uses only the runner and validates the returned duration', async t => {
   let value = 19;
+  let failure;
   let calls = 0;
   const app = await setup(t, {
     runnerOrigin:'https://runner.example', runnerSecret:'metadata-test',
@@ -265,6 +337,7 @@ test('public duration metadata uses only the runner and validates the returned d
       assert.equal(url, 'https://runner.example/video-duration/practice005');
       assert.equal(options.headers.Authorization, 'Bearer metadata-test');
       calls++;
+      if (failure) return Response.json(failure, {status:422});
       return Response.json({durationSeconds:value, extra:'private'});
     },
   });
@@ -280,6 +353,12 @@ test('public duration metadata uses only the runner and validates the returned d
   assert.equal(result.headers.get('set-cookie'), null);
   value = -1;
   assert.equal((await app.request(path)).status, 503);
+  failure = {error:'source_unavailable', extra:'private'};
+  const unavailable = await app.request(path);
+  assert.equal(unavailable.status, 422);
+  assert.deepEqual(await unavailable.json(), {error:'source_unavailable'});
+  failure = {error:'unknown_runner_error'};
+  assert.equal((await app.request(path)).status, 503);
 });
 
 test('share metadata distinguishes public songs and keeps private or ambiguous URLs generic', async t => {
@@ -291,12 +370,19 @@ test('share metadata distinguishes public songs and keeps private or ambiguous U
     assert.match(page.headers.get('cache-control'), /no-store/);
     const html = await page.text();
     assert.ok(html.includes('<meta property="og:title" content="' + song.title + '">'));
-    assert.ok(html.includes('content="' + origin + '/share/' + song.id + '-v2.jpg"'));
+    assert.ok(html.includes('content="' + origin + '/share/' + song.id + '-v2.jpg?v=3"'));
     assert.ok(!html.includes('private-marker'));
-    for (const path of ['/?job=private-marker&song=' + song.id, '/?song=' + song.id + '&song=private-marker', '/index.html']) {
+    const alias = await request('/nocturne/?song=' + song.id + '&t=12');
+    assert.equal(alias.status, 200);
+    assert.equal(await alias.text(), html);
+    assert.ok(html.includes('<meta name="twitter:image" content="' + origin + '/share/' + song.id + '-v2.jpg?v=3">'));
+    assert.match(html, /property="og:image:alt" content="An animated fretboard/);
+    for (const path of ['/?job=private-marker&song=' + song.id, '/?song=' + song.id + '&song=private-marker', '/index.html',
+      '/nocturne/?song=ej95s3triFs-full', '/?song=ej95s3triFs-195', '/?song=ej95s3triFs',
+      '/?library=1&song=' + song.id, '/?add=1&song=' + song.id, '/?song=..%2Fprivate-marker']) {
       const generic = await (await request(path)).text();
       assert.ok(generic.includes('<title>YouTube to Guitar Tabs</title>'));
-      assert.ok(generic.includes('content="' + origin + '/share/home-v2.jpg"'));
+      assert.ok(generic.includes('content="' + origin + '/share/home-v2.jpg?v=3"'));
       assert.ok(!generic.includes('private-marker'));
     }
   }

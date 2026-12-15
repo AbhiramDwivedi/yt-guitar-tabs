@@ -12,19 +12,30 @@ function pixelsPerSecond(width, moving) {
 // Media time can jump by a buffer on resume or arrive in chunks on mobile.
 // Advance with the display refresh and gently correct against the recording.
 // A real seek resets the clock explicitly. Never coast through a stalled video.
-export function scoreClock(time, now) {
+export function scoreClock(time, now, pausedAt) {
   let stamp = now;
+  let first = true;
   return (media, frame, rate) => {
-    const step = Math.max(0, frame - stamp) / 1000 * rate;
-    stamp = Math.max(stamp, frame);
+    const elapsed = (frame - stamp) / 1000;
+    if (elapsed <= 0) return time;
+    stamp = frame;
+    // "playing" can precede the first audio sample. Don't animate up to
+    // the stall limit and freeze while the recording is still starting.
+    if (first && media === pausedAt) return time;
+    // A delayed first paint gets one frame of motion. The media clock
+    // often jumps a buffer ahead and holds, so let that pulse settle
+    // before using it to speed up or slow down the score.
+    const step = (first ? Math.min(elapsed, 1 / 60) : elapsed) * rate;
+    const settling = first || frame - now < 80;
+    first = false;
     const error = media - (time + step);
-    if (step > 0.25 || Math.abs(error) > 0.25) {
+    if (elapsed > 0.25 || (!settling && Math.abs(error) > 0.25)) {
       time = media;
       return time;
     }
     // Ignore small timestamp jitter. Correct at most 12% per frame and
     // allow up to 80 ms between samples before holding for fresh audio.
-    const correction = Math.abs(error) < 0.006 ? 0
+    const correction = settling || Math.abs(error) < 0.006 ? 0
       : Math.sign(error) * Math.min(step * 0.12, Math.abs(error) * step * 5);
     const next = Math.min(time + step + correction, media + 0.08 * rate);
     time = Math.max(time, next);
@@ -34,6 +45,39 @@ export function scoreClock(time, now) {
 
 export function fretSize(step, width, rows, cinema) {
   return cinema ? Math.min(26, step * 0.8) : Math.min(step * 0.97, width * (rows === 1 ? 0.038 : 0.036));
+}
+
+// Fast runs can crowd consecutive double-digit frets. Stretch just
+// the crowded intervals, keeping notes in a chord together. Interpolate
+// both ways so the playhead and finger drags use the same printed scale.
+export function spaceFrets(events, width, size, moving) {
+  const unit = size / pixelsPerSecond(width, moving);
+  const edges = new Map();
+  let extra = 0;
+  const halfWidth = note => unit * ((note.fret >= 10 ? 0.94 : 0.58) + (note.natural_harmonic ? 0.75 : 0));
+  const printed = events.map(event => {
+    let time = event.time + extra;
+    for (const note of event.notes) {
+      if (edges.has(note.string)) time = Math.max(time, edges.get(note.string) + halfWidth(note));
+    }
+    for (const note of event.notes) edges.set(note.string, time + halfWidth(note));
+    extra = time - event.time;
+    return { ...event, time };
+  });
+  if (!extra) return null;
+
+  function convert(time, from, to) {
+    const i = positionAt(from, time, event => event.time);
+    if (i < 0) return time;
+    const elapsed = time - from[i].time;
+    if (i === from.length - 1) return to[i].time + elapsed;
+    return to[i].time + elapsed * (to[i + 1].time - to[i].time) / (from[i + 1].time - from[i].time);
+  }
+  return {
+    events: printed,
+    toScore: time => convert(time, events, printed),
+    toMedia: time => convert(time, printed, events),
+  };
 }
 
 export function makeLines(events) {

@@ -173,7 +173,7 @@ function mountCheckoutAccount(signal, openLibrary) {
   }
 }
 
-function checkDuration(input) {
+export function checkDuration(input) {
   if (previewPastEnd(input)) throw new Error('Choose a timestamp before the end of the video.');
   if (fullTooLong(input)) throw new Error('Full tracks can be up to 20 minutes. Choose a preview or a shorter video.');
 }
@@ -215,12 +215,14 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   function selection() {
     return {primary:primary.checked, fullSong:fullSong.checked};
   }
+  // Separation runs only in the cloud runner; the local agent command transcribes the recording as is.
+  function requested() {
+    return {...selection(), fullSong:fullSong.checked && byId('use-cloud').checked};
+  }
   function readInput(kind) {
-    return plannedInput(youtubeInput(url.value, kind), selection());
+    return plannedInput(youtubeInput(url.value, kind), requested());
   }
   const callback = new URL(location.href);
-  const fromPlayer = callback.searchParams.get('from') === 'nocturne';
-  byId('local-open').hidden = fromPlayer;
   mountCheckoutAccount(signal, callback.searchParams.get('library') === '1');
   const requestedMode = callback.searchParams.get('action');
   const returning = ['preview','full','legacy'].includes(requestedMode);
@@ -228,6 +230,10 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     callback.searchParams.delete('action');
     history.replaceState(history.state, '', callback);
   }
+  const cloud = byId('use-cloud');
+  const agent = byId('use-agent');
+  cloud.checked = returning || draft.processing === 'cloud' || (!draft.processing && Boolean(draft.resume || legacy));
+  agent.checked = !cloud.checked;
   let mode = ['preview','full'].includes(requestedMode) ? requestedMode : draft.mode === 'full' ? 'full' : 'preview';
   full.checked = mode === 'full';
   preview.checked = !full.checked;
@@ -239,7 +245,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     // Enter while editing the URL should never initiate paid work.
     if (event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
-      remoteOpen.focus();
+      (cloud.checked ? remoteOpen : byId('local-open')).focus();
     }
   }, {signal});
   let firstClick = false;
@@ -261,11 +267,12 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
 
   function setBusy(busy) {
     url.disabled = remoteOpen.disabled = preview.disabled = full.disabled = legacyButton.disabled = busy;
-    byId('local-open').disabled = primary.disabled = fullSong.disabled = byId('library-signin').disabled = busy;
+    cloud.disabled = agent.disabled = byId('local-open').disabled = primary.disabled = fullSong.disabled = byId('library-signin').disabled = busy;
     form.setAttribute('aria-busy', String(busy));
   }
   function save() {
     draft.version = 2;
+    draft.processing = cloud.checked ? 'cloud' : 'agent';
     draft.url = url.value;
     draft.mode = mode;
     draft.reviewSelection = selection();
@@ -278,10 +285,19 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
       try { resume = samePlannedRequest(draft.signature, readInput(mode)); } catch { /* Incomplete link. */ }
     }
     const signedIn = connected || hasLibraryAccount();
+    form.classList.toggle('agent-mode', !cloud.checked);
+    remoteOpen.hidden = !cloud.checked;
+    byId('local-open').hidden = cloud.checked;
+    byId('processing-help').textContent = cloud.checked
+      ? 'Run on our servers with your OpenRouter account.'
+      : 'Give your coding agent a free SKILL.md to run on your computer. No sign-in required.';
     byId('full-song-summary').textContent = fullSong.checked
       ? 'Demucs separates the guitar from vocals, drums, bass and keys first. Other instruments can still add stray notes.'
       : 'For a solo guitar recording. Turn on for a song with a band or vocals.';
-    byId('review-summary').textContent = primary.checked
+    byId('review-title').textContent = cloud.checked ? 'GPT-6.3 Astra review' : 'Video review';
+    byId('review-summary').textContent = !cloud.checked
+      ? (primary.checked ? 'Your agent checks notes and fingerings against the video.' : 'Create an audio-only tab on your computer.')
+      : primary.checked
       ? 'Check notes and fingerings against the video. Turn off for a free audio-only tab.'
       : 'GAPS estimates notes and fingerings from the audio.' + (signedIn ? '' : ' Sign in to save the tab.');
     const action = mode === 'full' ? 'full track' : 'preview';
@@ -291,7 +307,19 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     label.textContent = !signedIn ? (brand ? 'Continue with' : 'Continue with OpenRouter')
       : primary.checked ? 'Review ' + action + ' cost' : (resume ? 'Resume ' : 'Start ') + action;
   }
-  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, selection);
+  const unavailableMessage = 'YouTube can’t play this video here. Choose another finished YouTube video.';
+  let sourceUnavailable = false;
+  function showSourceAvailability(unavailable) {
+    sourceUnavailable = unavailable;
+    if (unavailable) {
+      if (linkError.textContent !== unavailableMessage) linkError.textContent = unavailableMessage;
+      url.setAttribute('aria-invalid', 'true');
+    } else if (linkError.textContent === unavailableMessage) {
+      linkError.textContent = '';
+      url.removeAttribute('aria-invalid');
+    }
+  }
+  const refreshEstimate = mountEstimate(signal, readInput, () => mode, songs, requested, () => cloud.checked, showSourceAvailability);
   function edited() {
     mode = full.checked ? 'full' : 'preview';
     message.textContent = linkError.textContent = '';
@@ -301,7 +329,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     refreshEstimate();
   }
   url.addEventListener('input', edited, {signal});
-  for (const control of [primary, fullSong, preview, full]) control.addEventListener('change', edited, {signal});
+  for (const control of [agent, cloud, primary, fullSong, preview, full]) control.addEventListener('change', edited, {signal});
   let announced = false;
   observeConnection(value => {
     connected = value;
@@ -316,6 +344,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (url.disabled || ![remoteOpen,legacyButton].includes(event.submitter)) return;
+    if (event.submitter === remoteOpen && !cloud.checked) return;
     message.textContent = linkError.textContent = '';
     if (legacy && event.submitter === legacyButton) {
       setBusy(true);
@@ -364,6 +393,7 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
     let input;
     try {
       input = readInput(mode);
+      if (sourceUnavailable) throw new Error(unavailableMessage);
       checkDuration(input);
     } catch (error) {
       linkError.textContent = error.message;
@@ -434,6 +464,10 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
         }
         if (existing.status !== 404) throw new Error(generationError(existing.status));
       }
+      if (sourceUnavailable) {
+        showSourceAvailability(true);
+        return;
+      }
       checkDuration(input);
       const audioOnly = input.primaryReviewEnabled === false;
       if (audioOnly) {
@@ -449,6 +483,10 @@ export function mountGenerationForm({signal = new AbortController().signal, navi
         }
       }
       if (signal.aborted) return;
+      if (sourceUnavailable) {
+        showSourceAvailability(true);
+        return;
+      }
       checkDuration(input);
       message.textContent = 'Starting transcription…';
       // The result can be lost even after the server accepts the job. Keep the ID
@@ -735,7 +773,7 @@ export function generatedSong(job) {
     video:data + '/performance.mp4', poster:data + '/poster.jpg', job};
 }
 
-export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
+export function mountReviewRetry(job, reloadReviews, {signal, paymentIssue} = {}) {
   const box = byId('retry-reviews');
   if (!canRetryJob(job) || job.primaryReviewEnabled === false) {
     box.hidden = true;
@@ -746,6 +784,8 @@ export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
   const astra = job.reviewEngine === 'astra';
   const billing = astra ? 'Remaining Astra passes use your OpenRouter credits.' : 'Remaining checks use your OpenRouter credits.';
   const retryLabel = astra ? 'Resume Astra review' : 'Retry video checks';
+  byId('retry-openrouter-credits').hidden = paymentIssue !== 'unknown' && paymentIssue !== 'account_balance';
+  byId('retry-openrouter-keys').hidden = paymentIssue !== 'unknown' && paymentIssue !== 'key_limit';
   status.textContent = billing;
   button.textContent = retryLabel;
   button.disabled = false;
@@ -756,17 +796,17 @@ export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
     button.disabled = true;
     try {
       if (!checking) {
-        const connected = await refreshConnection();
+        const connected = await refreshConnection(generationRequestSignal(signal));
         if (signal?.aborted) return;
         if (connected === null) throw new Error('Could not read your OpenRouter allowance.');
-        const grant = await chooseGrant({...job,resumeReviews:true},
-          connected ? remainingCredit() ?? Infinity : null,signal,'/?job=' + job.id);
+        const grant = await chooseGrant({...job,resumeReviews:true,paymentIssue},
+          connected ? remainingCredit() ?? Infinity : null,signal,'/?job=' + job.id, Boolean(paymentIssue));
         if (grant !== 'existing') return;
         status.textContent = astra ? 'Resuming Astra review…' : 'Requesting remaining video checks…';
         // If the response is lost, the next action only reads the original job.
         checking = true;
         const response = await fetch('/api/generations', {
-          method:'POST', signal, headers:{'Content-Type':'application/json'},
+          method:'POST', signal:generationRequestSignal(signal, 60_000), headers:{'Content-Type':'application/json'},
           body:JSON.stringify({requestId:job.id, videoId:job.videoId, mode:job.mode, startSeconds:job.startSeconds, resumeReviews:true,
             ...(astra ? {primaryReviewEnabled:true,reviewEngine:'astra'} : {}), ...(job.audioSource ? {audioSource:job.audioSource} : {})}),
         });
@@ -778,7 +818,7 @@ export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
         }
       }
       while (!signal?.aborted) {
-        const response = await fetch('/api/generations/' + job.id, {cache:'no-store', signal});
+        const response = await fetch('/api/generations/' + job.id, {cache:'no-store', signal:generationRequestSignal(signal)});
         if (!response.ok) throw new Error('Could not check progress. Check again.');
         const current = await response.json();
         if (current.id !== job.id) throw new Error('Could not confirm the job status.');
@@ -802,7 +842,8 @@ export function mountReviewRetry(job, reloadReviews, {signal} = {}) {
       }
     } catch (error) {
       if (signal?.aborted) return;
-      status.textContent = error instanceof TypeError ? 'Could not reach the server. Check again.' : error.message;
+      status.textContent = error.name === 'TimeoutError' ? 'The server took too long to respond. Check again.'
+        : error instanceof TypeError ? 'Could not reach the server. Check again.' : error.message;
     } finally {
       if (!signal?.aborted) {
         button.textContent = checking ? 'Check review status' : retryLabel;

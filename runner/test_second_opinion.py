@@ -50,6 +50,8 @@ class IndependentReviewTests(unittest.TestCase):
                 patch.dict(os.environ, {"OPENROUTER_API_KEY":"fixture"}), \
                 patch.object(opinion.requests, "post", return_value=self.reply()) as call:
             row = opinion.ask(plan[0], "source.mp4", 3)
+        self.assertEqual(call.call_args.kwargs["headers"]["HTTP-Referer"], "https://youtubetoguitartabs.com")
+        self.assertEqual(call.call_args.kwargs["headers"]["X-OpenRouter-Title"], "YouTube to Guitar Tabs")
         payload = call.call_args.kwargs["json"]
         self.assertEqual(set(payload), {"messages","model","response_format"})
         text = payload["messages"][0]["content"][0]["text"]

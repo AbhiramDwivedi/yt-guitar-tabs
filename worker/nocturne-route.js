@@ -14,7 +14,9 @@ export function nocturneRedirect(url, method) {
 // Serve the player at the requested URL. Only checkout and private jobs
 // need the transcription workspace, including their OpenRouter callbacks.
 export function entryDirectory(url, method) {
-  if (!['GET', 'HEAD'].includes(method) || !['/', '/index.html'].includes(url.pathname)) return;
+  if (!['GET', 'HEAD'].includes(method)) return;
+  if (['/nocturne/', '/nocturne/index.html'].includes(url.pathname)) return '/nocturne/';
+  if (!['/', '/index.html'].includes(url.pathname)) return;
   const params = url.searchParams;
   return params.has('job') || params.get('add') === '1' ? '/' : '/nocturne/';
 }

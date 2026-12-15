@@ -1,6 +1,7 @@
 import { mountExternalLinks, mountSheet } from './sheets.js';
 import { mountDetails } from './details.js';
 import { libraryEntries, mountPicker } from '../song-picker.js';
+import { mountSave, savedEntries, sharedSong } from './shared.js';
 import { updateSharePage } from '../share.js';
 import { rememberPlayer } from './checkout.js';
 import { loadPerformance, openingTime, songForId, songList, songURL } from './library.js';
@@ -11,7 +12,7 @@ import { createOpalVelvet } from './opal-velvet.js';
 import { createPixel } from './pixel.js';
 import { createStarlight, starHues } from './starlight.js';
 import { chordAccents, createGlowRenderer, glowFrame, nextGlow, noteEnergy, resolveGlow, soundingNotes, spotlightHues } from './glow.js';
-import { attackAt, fretSize, hitColumn, layoutScore, lineAt, makeLines, mountTabGestures, scoreClock, slideColumns } from './navigation.js';
+import { attackAt, fretSize, hitColumn, layoutScore, lineAt, makeLines, mountTabGestures, scoreClock, slideColumns, spaceFrets } from './navigation.js';
 import { createScrubFrames } from './scrub-frames.js';
 import { createSnowfall, iceHues } from './snowfall.js';
 import { createScrubAudio } from './scrub-audio.js';
@@ -35,6 +36,9 @@ let pendingTime = null;
 let stringCount = 6;
 let frames, scrub;
 let events = [];
+let shared, spacing;
+const scoreTime = time => spacing?.toScore(time) ?? time;
+const mediaTime = time => spacing?.toMedia(time) ?? time;
 let starts = [];
 let openingPage = 0;
 const targets = [];
@@ -48,7 +52,7 @@ const rows = 1;
 let moving = !effect;
 let singleStart = null;
 let cinema = false;
-let raf, clock, lastDrawn;
+let raf, clock, lastDrawn, pausedAt;
 const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
 function timestamp(t) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -235,8 +239,15 @@ function score(t, w, H) {
   const rowHeight = H / rows,
     step = rowHeight / (stringCount + (rows === 1 ? 1.55 : 1.15)),
     sz = fretSize(step, w, rows, cinema);
-  slides ??= slideColumns(events, w, sz, moving);
-  const layout = layoutScore(events, starts, openingPage, t, rows, moving, w, singleStart, slides);
+  if (!slides) {
+    if (shared) {
+      spacing = spaceFrets(events, w, sz, moving);
+      starts = makeLines(spacing?.events ?? events);
+      singleStart = null;
+    }
+    slides = slideColumns(spacing?.events ?? events, w, sz, moving);
+  }
+  const layout = layoutScore(spacing?.events ?? events, starts, openingPage, scoreTime(t), rows, moving, w, singleStart, slides);
   singleStart = layout.singleStart;
   const { active, activeRow, lines, lightPositions, left, right, head } = layout;
   const showHead = !moving || (rows === 1 && canvas.classList.contains('dragging'));
@@ -334,8 +345,11 @@ function startClock() {
   if (clock || v.paused || v.seeking || pendingTime !== null || previewTime !== null) return;
   // Anchor to the frame the listener saw while paused. Starting the clock
   // on "playing" excludes the time the browser spent buffering.
-  clock = scoreClock(lastDrawn ?? v.currentTime, performance.now());
-  raf = requestAnimationFrame(tick);
+  clock = scoreClock(lastDrawn ?? v.currentTime, performance.now(), pausedAt);
+  pausedAt = undefined;
+  // A backlogged refresh can be stamped well before this callback runs.
+  // Use the actual start of the first paint, then follow display refreshes.
+  raf = requestAnimationFrame(() => tick(performance.now()));
 }
 function toggle() {
   if (!events.length) return;
@@ -343,6 +357,7 @@ function toggle() {
     v.pause();
     return;
   }
+  pausedAt = v.currentTime;
   v.play().catch((e) => {
     if (e.name === 'AbortError') return;
     $('#alert').textContent = 'Tap the performance to start audio.';
@@ -368,13 +383,15 @@ function previewAt(time) {
 }
 function seekTo(time) {
   stopClock();
+  pausedAt = undefined;
   cancelAnimationFrame(previewFrame);
   previewFrame = 0;
   previewTime = null;
   frames.finish();
   pendingTime = time;
   if (v.readyState >= 1) {
-    v.currentTime = time;
+    // A redundant seek to zero clears the poster in WebKit before the first frame is visible.
+    if (time !== 0 || v.currentTime !== 0) v.currentTime = time;
     pendingTime = null;
     if (!v.seeking) frames.reveal();
   }
@@ -406,8 +423,8 @@ window.addEventListener('pagehide', () => scrub?.end());
 let resumeAfterDrag = false;
 let dragStart;
 mountTabGestures(canvas, {
-  currentTime,
-  get duration() { return Number(seek.max); },
+  currentTime: () => scoreTime(currentTime()),
+  get duration() { return scoreTime(Number(seek.max)); },
   get moving() { return moving; },
   hitTest: (x, y) => hitColumn(targets, x, y, canvas.clientWidth, canvas.clientHeight, rows),
   begin(origin) {
@@ -416,13 +433,14 @@ mountTabGestures(canvas, {
     resumeAfterDrag = !v.paused;
     v.pause();
     canvas.classList.add('dragging');
-    scrub.begin(origin);
+    scrub.begin(mediaTime(origin));
   },
   preview(time, offset) {
     if (dragStart !== null) singleStart = dragStart + offset;
-    previewAt(time);
+    previewAt(mediaTime(time));
   },
-  finish(time, cancelled) {
+  finish(position, cancelled) {
+    const time = mediaTime(position);
     scrub.end();
     canvas.classList.remove('dragging');
     if (cancelled) singleStart = dragStart;
@@ -442,7 +460,8 @@ v.onplaying = startClock;
 v.onwaiting = v.onseeking = stopClock;
 v.onpause = () => {
   if (!v.paused) return;
-  const hold = clock && !v.ended && Math.abs(lastDrawn - v.currentTime) < 0.1;
+  // The last animation callback can observe paused and stop before this event.
+  const hold = !v.ended && Math.abs(lastDrawn - v.currentTime) < 0.1;
   stopClock();
   updatePlaying();
   if (!hold) draw();
@@ -635,6 +654,8 @@ function playPerformance(song, data, params) {
   scrubPrompt(false);
 
   events = data.events;
+  shared = !!song.share;
+  spacing = null;
   slides = null;
   stringCount = data.strings;
   pendingTime = openingTime(song, events, params, location.pathname.startsWith('/nocturne/'));
@@ -685,9 +706,14 @@ async function mountLibrary() {
   }));
   let personal = [];
   let revision = 0;
+  const selectShare = mountSave($('#save-share'), $('#save-status'), () => {
+    personal = [];
+    if (!$('#song-list').hidden) refreshLibrary();
+  });
   async function refreshLibrary() {
     const turn = ++revision;
-    const entries = await libraryEntries().catch(() => []);
+    const [saved, jobs] = await Promise.all([savedEntries().catch(() => []), libraryEntries().catch(() => [])]);
+    const entries = [...saved, ...jobs];
     if (turn !== revision || $('#song-list').hidden) return;
     if (!personal.length && !entries.length) return;
     personal = entries;
@@ -705,6 +731,7 @@ async function mountLibrary() {
         location.assign(id + '&from=nocturne');
         return;
       }
+      if (id.startsWith('/?share=')) id = new URL(id, location.href).searchParams.get('share');
       if (id === current) {
         request?.abort();
         view.setAttribute('aria-busy', 'false');
@@ -728,21 +755,26 @@ async function mountLibrary() {
     request = new AbortController();
     const { signal } = request;
     const id = url.searchParams.get('song');
-    const song = songForId(songs, id);
+    const shares = url.searchParams.getAll('share');
+    let song;
     view.setAttribute('aria-busy', 'true');
     try {
+      if (shares.length > 1) throw new Error('Ambiguous share');
+      song = shares.length ? await sharedSong(shares[0], signal) : songForId(songs, id);
       const data = await loadPerformance(song, signal);
       if (signal.aborted) return;
       if (push) history.pushState(null, '', url);
-      updateSharePage(url, catalog);
+      updateSharePage(url, catalog, song);
       const params = new URLSearchParams(location.search);
       applyLighting(resolveGlow(params.get('glow'), song.id));
       playPerformance(song, data, params);
       current = song.id;
-      picker.setCurrent(current);
+      selectShare(song.share);
+      picker.setCurrent(song.share ? '/?share=' + song.share : current);
     } catch (error) {
       if (signal.aborted) return;
-      $('#alert').textContent = 'Could not load ' + song.title + '. Choose a song to try again.';
+      $('#alert').textContent = shares.length ? 'This shared tab is unavailable. Choose another song.'
+        : 'Could not load ' + song.title + '. Choose a song to try again.';
       $('#alert').hidden = false;
     } finally {
       if (!signal.aborted) view.setAttribute('aria-busy', 'false');

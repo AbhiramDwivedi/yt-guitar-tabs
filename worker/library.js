@@ -44,9 +44,32 @@ export async function listJobs(env, owner) {
   });
 }
 
-function jobDetails(summary, requestedSecondaryBudgetUsd) {
+const phases = new Set(['media','detection','review','export','complete','unknown']);
+const reasons = new Set([
+  'ok','reviews_disabled','still_picture','source_unavailable','source_delivery_failed','no_notes','basic_pitch_unavailable','guitar_separation_unavailable',
+  'generation_failed','runner_restart','invalid_astra_tab','invalid_model_output','provider_http',
+  'provider_connection','review_interrupted','payment_required','key_limit','account_balance','in_flight_budget',
+  'request_estimate','insufficient_credit_unspecified','missing_price','unmatched_charges','allowance',
+]);
+
+// Keep only bounded categories and numbers. Runner messages, URLs and identifiers
+// must never become diagnostics, even on an older or mismatched runner release.
+function diagnosticsFor({status, diagnostics}) {
+  if (!['failed','ready'].includes(status) || !diagnostics) return;
+  const {phase,reason,detector,knownUsd} = diagnostics;
+  if (!phases.has(phase) || !reasons.has(reason)) return;
+  const saved = {phase,reason};
+  if (detector === 'GAPS' || detector === 'Basic Pitch') saved.detector = detector;
+  for (const key of ['attempts','receipts','unpriced']) {
+    if (Number.isSafeInteger(diagnostics[key]) && diagnostics[key] >= 0) saved[key] = diagnostics[key];
+  }
+  if (Number.isFinite(knownUsd) && knownUsd >= 0) saved.knownUsd = knownUsd;
+  return saved;
+}
+
+function jobDetails(summary, requestedSecondaryBudgetUsd, diagnostics) {
   const {title, artist, stage, error, reviewCoverage, retryable} = summary;
-  return JSON.stringify({title, artist, stage, error, reviewCoverage, retryable:retryable === true, requestedSecondaryBudgetUsd, reviewEngine:summary.reviewEngine, audioSource:summary.audioSource});
+  return JSON.stringify({title, artist, stage, error, reviewCoverage, retryable:retryable === true, requestedSecondaryBudgetUsd, reviewEngine:summary.reviewEngine, audioSource:summary.audioSource, diagnostics});
 }
 
 // The caller captures revision before contacting the runner. A reply from an
@@ -59,10 +82,10 @@ export async function observeJob(env, owner, id, summary, {revision, resume=fals
     if (!record) return;
     revision = record.revision;
   }
-  const details = jobDetails(summary);
+  const details = jobDetails(summary, undefined, diagnosticsFor(summary));
   if (resume) {
     await env.LIBRARY.prepare(`UPDATE library_jobs SET status=?,
-      details=json_patch(json_remove(details,'$.error','$.stage','$.missingRunner'),?),revision=revision+1,
+      details=json_patch(json_remove(details,'$.error','$.stage','$.missingRunner','$.diagnostics'),?),revision=revision+1,
       next_check=?,lease=NULL,lease_until=0 WHERE owner=? AND id=? AND revision=?`)
       .bind(status,details,status === 'failed' ? null : Date.now(),owner,id,revision).run();
     return;
@@ -162,6 +185,8 @@ async function archiveReady(env, record, summary, lease, fetchImpl) {
   const final = await confirmation.json();
   if (final.status !== 'ready' || jobDetails(final) !== jobDetails(summary)) return;
   const details = jobDetails(final);
+  // Diagnostics are private metadata and do not determine artifact identity.
+  const diagnostics = diagnosticsFor(final) ?? diagnosticsFor(summary) ?? diagnosticsFor(record);
   const claim = 'owner=? AND id=? AND revision=? AND lease=?';
   const args = [record.owner,record.id,record.revision,lease];
   await db.batch([
@@ -169,7 +194,7 @@ async function archiveReady(env, record, summary, lease, fetchImpl) {
       SELECT archive_prefix,? FROM library_jobs WHERE ${claim} AND archive_prefix IS NOT NULL`).bind(gcTime,...args),
     db.prepare(`DELETE FROM library_archive_gc WHERE prefix=? AND EXISTS (SELECT 1 FROM library_jobs WHERE ${claim})`).bind(prefix,...args),
     db.prepare(`UPDATE library_jobs SET archive_prefix=?,archive_details=?,archived_revision=revision,
-      status='ready',details=?,next_check=NULL,lease=NULL,lease_until=0 WHERE ${claim}`).bind(prefix,details,jobDetails({...final,reviewEngine:record.reviewEngine,audioSource:record.audioSource},record.requestedSecondaryBudgetUsd),...args),
+      status='ready',details=?,next_check=NULL,lease=NULL,lease_until=0 WHERE ${claim}`).bind(prefix,details,jobDetails({...final,reviewEngine:record.reviewEngine,audioSource:record.audioSource},record.requestedSecondaryBudgetUsd,diagnostics),...args),
   ]);
 }
 

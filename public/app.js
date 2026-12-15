@@ -1,5 +1,5 @@
 import { checkoutPath, playerReturn } from './nocturne/checkout.js';
-import {generationRequestSignal} from './generation-steps.js';
+import {astraNotice, astraPaymentIssue, generationRequestSignal} from './generation-steps.js';
 import {updateSharePage} from './share.js';
 import { mountAnalysis } from './analysis.js';
 import { mountCost } from './cost.js';
@@ -423,8 +423,10 @@ async function load(songs, context) {
   if (song.analysis) {
     return updateAnalysis(song, score, reviewFiles.cost, signal);
   }
-  await loadReviews(song, signal, reviewFiles);
-  if (!signal.aborted && song.job) mountReviewRetry({...song.job, segmentSeconds:score.duration}, renderRoute, context);
+  const paymentIssue = await loadReviews(song, signal, reviewFiles);
+  if (!signal.aborted && song.job) {
+    mountReviewRetry({...song.job, segmentSeconds:score.duration}, renderRoute, {...context, paymentIssue});
+  }
 }
 
 async function reviewFile(song, name, signal) {
@@ -486,9 +488,7 @@ async function loadReviews(song, signal, files) {
     count.hidden = false;
   }
   if (astraReview && valid) {
-    reviewNotice = (typeof votes.notice === 'string' && votes.notice.trim())
-      || (passCoverage?.reviewed > 0 ? 'Astra’s corrections are applied to the tab and downloads.'
-        : 'Astra review has not completed a pass yet.');
+    reviewNotice = astraNotice(votes.notice, passCoverage?.reviewed);
   }
 
   const model = byId('review-model');
@@ -499,7 +499,8 @@ async function loadReviews(song, signal, files) {
       const link = element('a', 'text-link', 'Gemini Decisions 1');
       link.href = 'https://openrouter.ai/google/gemini-decision-1';
       link.target = '_blank';
-      link.rel = 'noopener noreferrer';
+      link.rel = 'noopener';
+      link.referrerPolicy = 'strict-origin';
       model.append(link);
     } else {
       model.textContent = astraReview ? 'GPT-6.3 Astra' : votes.model;
@@ -511,7 +512,7 @@ async function loadReviews(song, signal, files) {
   if (signal.aborted) return;
   if (cost) updateCost(cost, score.events, valid && !astraReview && !reviewsDisabled ? decisions : null, votes?.model, song.transcriptionAgent, passCoverage);
   else byId('generation-cost').hidden = true;
-  return cost;
+  return astraReview ? astraPaymentIssue(votes?.notice) : null;
 }
 
 async function renderRoute() {
