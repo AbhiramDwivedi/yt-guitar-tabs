@@ -17,6 +17,19 @@ unset RUNNER_SECRET
 
 Open the [local player](http://localhost:4188/) and choose **Transcribe your own**. The first run downloads Python packages and the GAPS checkpoint. The optional Astra path also needs access to Basic Pitch model files and a user-authorized OpenRouter grant. The browser and local API use port 4188. The runner listens on loopback port 4191 by default. Keep secrets and the local job directory out of version control.
 
+## Test the runner without Docker
+
+The runner's Python tests run in the same uv environment as the local runner. From `runner/`, the first two commands download the GAPS and Demucs checkpoints and check their hashes. The third runs every runner test. [The full-song evaluation](../research/full-song/README.md) measures separation quality on real recordings.
+
+```sh
+cd runner
+uv run --no-project --python 3.12 --with-requirements requirements.txt python engine/gaps_weights.py
+uv run --no-project --python 3.12 --with-requirements requirements.txt python engine/separate.py
+uv run --no-project --python 3.12 --with-requirements requirements.txt python -m unittest discover -p 'test_*.py' -v
+```
+
+Without the checkpoints, the tests that need them are skipped. Add `python test_full_song.py --write song.wav` in place of the test command to listen to the test song and its stems.
+
 ## Cloudflare
 
 Copy the [example configuration](../wrangler.example.jsonc) to a local file before adding any account information.

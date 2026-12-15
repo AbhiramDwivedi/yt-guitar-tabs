@@ -31,3 +31,16 @@ test('retries match the review engine without reusing legacy paid IDs for Astra'
     assert.equal(samePlannedRequest('invalid',input),false);
   }
 });
+
+test('a full song asks the runner to separate the guitar and counts as a different request', () => {
+  for (const primary of [true,false]) {
+    const input = plannedInput(source, {primary, fullSong:true});
+    assert.equal(input.audioSource,'mix');
+    assert.deepEqual(reviewSelection(input),{primary, fullSong:true});
+    assert.equal(samePlannedRequest(JSON.stringify(input),input),true);
+    const solo = plannedInput(source, {primary, fullSong:false});
+    assert.equal('audioSource' in solo,false);
+    assert.equal(samePlannedRequest(JSON.stringify(solo),input),false);
+    assert.equal(samePlannedRequest(JSON.stringify(input),solo),false);
+  }
+});
